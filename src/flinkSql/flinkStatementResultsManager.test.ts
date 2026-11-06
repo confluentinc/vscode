@@ -36,7 +36,8 @@ import {
   FLINK_GATEWAY_PROXY_TIMEOUT_SECONDS,
   FLINK_GATEWAY_TIMEOUT_MS,
 } from "../sidecar/constants";
-import { CCloudReconnectTimeoutError, SidecarRequestTimeoutError } from "../sidecar/errors";
+import { CCloudReconnectTimeoutError } from "../sidecar/errors";
+import { RequestTimeoutError } from "../utils/timing";
 
 /** How long the sidecar waits on the Flink gateway before answering 504. */
 const SIDECAR_PROXY_TIMEOUT_MS = FLINK_GATEWAY_PROXY_TIMEOUT_SECONDS * 1000;
@@ -830,7 +831,7 @@ describe("FlinkStatementResultsViewModel and FlinkStatementResultsManager", () =
 
     it("should tell the user a results fetch timed out", async () => {
       ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult.rejects(
-        new SidecarRequestTimeoutError(
+        new RequestTimeoutError(
           "Request to the sidecar",
           FLINK_GATEWAY_TIMEOUT_MS,
           new Error("timeout"),
