@@ -27,6 +27,7 @@ import {
 import { showErrorNotificationWithButtons } from "../notifications";
 import type { SidecarHandle } from "../sidecar";
 import { hasCCloudAuthSession } from "../sidecar/connections/ccloud";
+import { SidecarRequestTimeoutError } from "../sidecar/errors";
 import type { ViewMode } from "./flinkStatementResultColumns";
 import type { StatementResultsRow } from "./flinkStatementResults";
 import { parseResults } from "./flinkStatementResults";
@@ -433,6 +434,10 @@ export class FlinkStatementResultsManager {
               `An error occurred during statement results fetching. Status ${error.response.status}`,
             );
           }
+        } else if (error instanceof SidecarRequestTimeoutError) {
+          logError(error, "flink statement results timed out");
+          reportable = { message: "Timed out waiting for results." };
+          shouldComplete = true;
         } else if (error instanceof Error) {
           logger.error(error.message);
           reportable = { message: "An internal error occurred." };
