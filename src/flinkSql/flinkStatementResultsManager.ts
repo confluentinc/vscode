@@ -27,16 +27,12 @@ import {
 import { showErrorNotificationWithButtons } from "../notifications";
 import type { SidecarHandle } from "../sidecar";
 import { hasCCloudAuthSession } from "../sidecar/connections/ccloud";
-import {
-  CCloudReconnectTimeoutError,
-  SidecarRequestTimeoutError,
-  sidecarTimeoutMessage,
-} from "../sidecar/errors";
+import { CCloudReconnectTimeoutError, sidecarTimeoutMessage } from "../sidecar/errors";
 import type { ViewMode } from "./flinkStatementResultColumns";
 import type { StatementResultsRow } from "./flinkStatementResults";
 import { parseResults } from "./flinkStatementResults";
 import { extractPageToken } from "./utils";
-import { retryWithBackoff } from "../utils/timing";
+import { RequestTimeoutError, retryWithBackoff } from "../utils/timing";
 import { estimateJsonBytes } from "../utils/bytes";
 import type { SqlV1StatementWarning } from "../clients/flinkSql";
 
@@ -463,7 +459,7 @@ export class FlinkStatementResultsManager {
               "Timed out reconnecting to Confluent Cloud. Sign in again, then reopen the results.",
           };
           shouldComplete = true;
-        } else if (error instanceof SidecarRequestTimeoutError) {
+        } else if (error instanceof RequestTimeoutError) {
           logError(error, "flink statement results timed out");
           reportable = {
             message: "Timed out waiting for results. Reopen the results to try again.",
