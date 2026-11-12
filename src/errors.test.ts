@@ -18,8 +18,9 @@ import {
 } from "./errors";
 import { Logger } from "./logging";
 import { SIDECAR_REQUEST_TIMEOUT_MS } from "./sidecar/constants";
-import { CCloudReconnectTimeoutError, SidecarRequestTimeoutError } from "./sidecar/errors";
+import { CCloudReconnectTimeoutError } from "./sidecar/errors";
 import * as sentryClient from "./telemetry/sentryClient";
+import { RequestTimeoutError } from "./utils/timing";
 
 describe("errors.ts logError()", () => {
   let sandbox: sinon.SinonSandbox;
@@ -131,11 +132,7 @@ describe("errors.ts logError()", () => {
     sinon.assert.calledOnce(captureStub);
   });
 
-  const timeout = new SidecarRequestTimeoutError(
-    "GET /test",
-    SIDECAR_REQUEST_TIMEOUT_MS,
-    undefined,
-  );
+  const timeout = new RequestTimeoutError("GET /test", SIDECAR_REQUEST_TIMEOUT_MS, undefined);
   const gatewayTimeout = createResponseError(
     504,
     "Gateway Timeout",
