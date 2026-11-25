@@ -16,7 +16,7 @@ import type { Message } from "../ws/messageTypes";
 import { MessageType, newMessageHeaders } from "../ws/messageTypes";
 import {
   CONSUME_TIMEOUT_MS,
-  FLINK_RESULTS_TIMEOUT_MS,
+  FLINK_GATEWAY_TIMEOUT_MS,
   GRAPHQL_TIMEOUT_MS,
   SIDECAR_PROCESS_ID_HEADER,
   SIDECAR_REQUEST_TIMEOUT_MS,
@@ -247,13 +247,31 @@ describe("sidecarHandle sandbox tests", () => {
       assert.ok(authIndex >= 0 && authIndex < middleware.length - 1);
     });
 
-    it("should give Flink statement results a longer timeout", () => {
+    it("should give Flink statement requests the Flink gateway timeout", () => {
+      const api = handle.getFlinkSqlStatementsApi(TEST_CCLOUD_FLINK_COMPUTE_POOL);
+
+      const timeout = api["configuration"].middleware.at(-1);
+
+      assert.ok(timeout instanceof TimeoutMiddleware);
+      assert.strictEqual(timeout.timeoutMs, FLINK_GATEWAY_TIMEOUT_MS);
+    });
+
+    it("should give Flink statement results the Flink gateway timeout", () => {
       const api = handle.getFlinkSqlStatementResultsApi(TEST_CCLOUD_FLINK_COMPUTE_POOL);
 
       const timeout = api["configuration"].middleware.at(-1);
 
       assert.ok(timeout instanceof TimeoutMiddleware);
-      assert.strictEqual(timeout.timeoutMs, FLINK_RESULTS_TIMEOUT_MS);
+      assert.strictEqual(timeout.timeoutMs, FLINK_GATEWAY_TIMEOUT_MS);
+    });
+
+    it("should give Flink workspace requests the Flink gateway timeout", () => {
+      const api = handle.getFlinkWorkspacesWsV1Api(TEST_CCLOUD_FLINK_COMPUTE_POOL);
+
+      const timeout = api["configuration"].middleware.at(-1);
+
+      assert.ok(timeout instanceof TimeoutMiddleware);
+      assert.strictEqual(timeout.timeoutMs, FLINK_GATEWAY_TIMEOUT_MS);
     });
 
     it("should fail a hung consume with a 504 marked as timed out", async () => {
