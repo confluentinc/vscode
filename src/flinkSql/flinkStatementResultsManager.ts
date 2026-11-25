@@ -52,7 +52,10 @@ const MAX_TRANSIENT_RETRIES = 4;
  * reporting the error instead.
  */
 const TRANSIENT_BACKOFF_CAP_MS = 30_000;
-/** No transient retry starts after this long, so a failing fetch gives up in about a minute. */
+/**
+ * No transient retry starts after this long, so a fetch that keeps failing gives up in about a
+ * minute. A sidecar proxy timeout uses up the budget on its own, so it isn't retried.
+ */
 export const TRANSIENT_RETRY_DEADLINE_MS = 60_000;
 
 export type ResultCount = { total: number; filter: number | null };

@@ -64,7 +64,7 @@ import {
   CCLOUD_REGION_HEADER,
   CLUSTER_ID_HEADER,
   ENABLE_REQUEST_RESPONSE_LOGGING,
-  FLINK_RESULTS_TIMEOUT_MS,
+  FLINK_GATEWAY_TIMEOUT_MS,
   GRAPHQL_TIMEOUT_MS,
   SIDECAR_BASE_URL,
   SIDECAR_CONNECTION_ID_HEADER,
@@ -398,6 +398,7 @@ export class SidecarHandle {
     const config = new FlinkWorkspacesConfiguration({
       ...this.defaultClientConfigParams,
       headers: this.constructFlinkDataPlaneClientHeaders(providerRegion),
+      middleware: buildDefaultMiddleware(FLINK_GATEWAY_TIMEOUT_MS),
     });
     return new WorkspacesWsV1Api(config);
   }
@@ -427,6 +428,7 @@ export class SidecarHandle {
     const config = new FlinkSqlConfiguration({
       ...this.defaultClientConfigParams,
       headers: this.constructFlinkDataPlaneClientHeaders(providerRegion),
+      middleware: buildDefaultMiddleware(FLINK_GATEWAY_TIMEOUT_MS),
     });
     return new StatementsSqlV1Api(config);
   }
@@ -437,7 +439,7 @@ export class SidecarHandle {
     const config = new FlinkSqlConfiguration({
       ...this.defaultClientConfigParams,
       headers: this.constructFlinkDataPlaneClientHeaders(providerRegion),
-      middleware: buildDefaultMiddleware(FLINK_RESULTS_TIMEOUT_MS),
+      middleware: buildDefaultMiddleware(FLINK_GATEWAY_TIMEOUT_MS),
     });
     return new StatementResultsSqlV1Api(config);
   }
