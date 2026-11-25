@@ -32,11 +32,14 @@ import type {
 } from "../webview/flink-statement-results";
 import type { StatementMeta } from "./flinkStatementResultsManager";
 import { TRANSIENT_RETRY_DEADLINE_MS } from "./flinkStatementResultsManager";
-import { FLINK_RESULTS_TIMEOUT_MS } from "../sidecar/constants";
+import {
+  FLINK_GATEWAY_PROXY_TIMEOUT_SECONDS,
+  FLINK_GATEWAY_TIMEOUT_MS,
+} from "../sidecar/constants";
 import { CCloudReconnectTimeoutError, SidecarRequestTimeoutError } from "../sidecar/errors";
 
-/** How long the sidecar waits on an upstream request before answering 504. */
-const SIDECAR_PROXY_TIMEOUT_MS = 20_000;
+/** How long the sidecar waits on the Flink gateway before answering 504. */
+const SIDECAR_PROXY_TIMEOUT_MS = FLINK_GATEWAY_PROXY_TIMEOUT_SECONDS * 1000;
 
 /** A successful results response carrying no rows. */
 const EMPTY_RESULTS_RESPONSE: GetSqlv1StatementResult200Response = {
@@ -790,7 +793,7 @@ describe("FlinkStatementResultsViewModel and FlinkStatementResultsManager", () =
     });
 
     it("should tell the user which host timed out once transient retries run out", async () => {
-      const title = "flink.us-east-2.aws.confluent.cloud didn't respond within 20s";
+      const title = `flink.us-east-2.aws.confluent.cloud didn't respond within ${FLINK_GATEWAY_PROXY_TIMEOUT_SECONDS}s`;
       ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult.rejects(
         createResponseError(504, "Gateway Timeout", JSON.stringify(proxyTimeoutBody(title))),
       );
@@ -805,8 +808,8 @@ describe("FlinkStatementResultsViewModel and FlinkStatementResultsManager", () =
       assert.equal(ctx.manager["_state"](), "completed");
     });
 
-    it("should stop retrying a results fetch once another wait would pass its deadline", async () => {
-      // each attempt takes the sidecar's full 20s before it answers 504
+    it("should not retry a results fetch that the sidecar timed out", async () => {
+      // the attempt takes the sidecar's full Flink timeout before it answers 504
       ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult.callsFake(
         () =>
           new Promise((_resolve, reject) =>
@@ -818,19 +821,18 @@ describe("FlinkStatementResultsViewModel and FlinkStatementResultsManager", () =
       );
 
       const fetchPromise = ctx.manager.fetchResults();
-      // well past the ~63s the three attempts take
       await clock.tickAsync(TRANSIENT_RETRY_DEADLINE_MS * 2);
       await fetchPromise;
 
-      // the third attempt fails after the deadline, so no fourth one starts
-      sinon.assert.callCount(ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult, 3);
+      // the attempt ends at the retry deadline, so no second one starts
+      sinon.assert.callCount(ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult, 1);
     });
 
     it("should tell the user a results fetch timed out", async () => {
       ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult.rejects(
         new SidecarRequestTimeoutError(
           "Request to the sidecar",
-          FLINK_RESULTS_TIMEOUT_MS,
+          FLINK_GATEWAY_TIMEOUT_MS,
           new Error("timeout"),
         ),
       );

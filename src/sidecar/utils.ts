@@ -12,6 +12,7 @@ import { showErrorNotificationWithButtons } from "../notifications";
 import { logUsage, UserEvent } from "../telemetry/events";
 import { checkSidecarOsAndArch } from "./checkArchitecture";
 import {
+  FLINK_GATEWAY_PROXY_TIMEOUT_SECONDS,
   MOMENTARY_PAUSE_MS,
   SCHEMA_REGISTRY_PROXY_TIMEOUT_SECONDS,
   SIDECAR_PORT,
@@ -54,6 +55,9 @@ export function constructSidecarEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   // a sidecar already running (started by another window) keeps the value it was spawned with
   sidecar_env["IDE_SIDECAR_CLUSTER_PROXY_SCHEMA_REGISTRY_TIMEOUT_SECONDS"] = String(
     SCHEMA_REGISTRY_PROXY_TIMEOUT_SECONDS,
+  );
+  sidecar_env["IDE_SIDECAR_WEBCLIENT_CCLOUD_FLINK_TIMEOUT_SECONDS"] = String(
+    FLINK_GATEWAY_PROXY_TIMEOUT_SECONDS,
   );
 
   // For testing against CCloud staging (i.e. for testing pre-prod scaffolding server / templates changes)
