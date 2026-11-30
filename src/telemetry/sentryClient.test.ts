@@ -2,6 +2,7 @@ import { NodeClient } from "@sentry/node";
 import * as assert from "assert";
 import * as inspector from "inspector";
 import { Module } from "module";
+import * as sinon from "sinon";
 import { buildSentryClientOptions, getExtensionHostSafeIntegrations } from "./sentryClient";
 
 // Changes require verifying that integration setup has no process-wide effects.
@@ -18,7 +19,6 @@ interface GlobalsSnapshot {
   functionToString: typeof Function.prototype.toString;
   errorPrepareStackTrace: typeof Error.prepareStackTrace;
   processListenerCounts: number[];
-  inspectorUrl: string | undefined;
 }
 
 const OBSERVED_PROCESS_EVENTS: string[] = [
@@ -35,7 +35,6 @@ function snapshotGlobals(): GlobalsSnapshot {
     functionToString: Function.prototype.toString,
     errorPrepareStackTrace: Error.prepareStackTrace,
     processListenerCounts: OBSERVED_PROCESS_EVENTS.map((event) => process.listenerCount(event)),
-    inspectorUrl: inspector.url(),
   };
 }
 
@@ -60,11 +59,6 @@ function assertGlobalsUnchanged(before: GlobalsSnapshot, after: GlobalsSnapshot)
     before.processListenerCounts,
     `process-level listeners were added for ${OBSERVED_PROCESS_EVENTS.join("/")}`,
   );
-  assert.strictEqual(
-    after.inspectorUrl,
-    before.inspectorUrl,
-    "a node:inspector session was opened against the shared extension host",
-  );
 }
 
 describe("telemetry/sentryClient.ts getExtensionHostSafeIntegrations()", () => {
@@ -88,7 +82,20 @@ describe("telemetry/sentryClient.ts buildSentryClientOptions()", () => {
     assert.strictEqual(options.includeLocalVariables, false);
   });
 
+  let sandbox: sinon.SinonSandbox;
+
+  beforeEach(() => {
+    sandbox = sinon.createSandbox();
+  });
+
+  afterEach(() => {
+    sandbox.restore();
+  });
+
   it("should leave extension host globals untouched while initialized and after closing", async () => {
+    // An in-process inspector session pauses the shared extension host on every thrown exception.
+    // inspector.url() can't detect it (it only reports a listening debugger port), so spy instead.
+    const sessionConnectSpy = sandbox.spy(inspector.Session.prototype, "connect");
     const before: GlobalsSnapshot = snapshotGlobals();
     // A valid DSN ensures integrations initialize without sending data.
     const client = new NodeClient({
@@ -105,6 +112,10 @@ describe("telemetry/sentryClient.ts buildSentryClientOptions()", () => {
       // Allow asynchronous integration setup to settle.
       await new Promise((resolve) => setTimeout(resolve, 500));
       assertGlobalsUnchanged(before, snapshotGlobals());
+      sinon.assert.notCalled(sessionConnectSpy);
+      // LocalVariablesAsync connects from a worker thread, which the spy above can't observe.
+      assert.strictEqual(client.getIntegrationByName("LocalVariables"), undefined);
+      assert.strictEqual(client.getIntegrationByName("LocalVariablesAsync"), undefined);
     } finally {
       await client.close(1000);
     }
