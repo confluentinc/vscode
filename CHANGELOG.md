@@ -4,6 +4,13 @@ All notable changes to this extension will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- The extension no longer installs process-wide error-reporting hooks in VS Code's shared extension
+  host. Previously, activating another extension such as GitHub Copilot Chat after this one could
+  freeze the extension host at full CPU, leaving all extensions unresponsive. Caught errors in other
+  extensions are also no longer slowed down.
+
 ## 2.3.1
 
 ### Fixed
