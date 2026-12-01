@@ -2705,7 +2705,7 @@
   },
   "dependencies": {
     "@segment/analytics-node": "^2.1.2",
-    "@sentry/node": "^9.3.0",
+    "@sentry/node": "^9.47.1",
     "@sentry/profiling-node": "^9.3.0",
     "@sentry/rollup-plugin": "^3.2.1",
     "@vscode/codicons": "^0.0.36",
