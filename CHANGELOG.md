@@ -4,6 +4,8 @@ All notable changes to this extension will be documented in this file.
 
 ## Unreleased
 
+## 2.3.2
+
 ### Fixed
 
 - The extension no longer installs process-wide error-reporting hooks in VS Code's shared extension
