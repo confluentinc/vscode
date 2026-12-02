@@ -4,7 +4,7 @@ All notable changes to this extension will be documented in this file.
 
 ## Unreleased
 
-## 2.3.2
+## 2.3.3
 
 ### Fixed
 
