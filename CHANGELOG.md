@@ -14,6 +14,11 @@ All notable changes to this extension will be documented in this file.
   extensions are also no longer slowed down.
 - Resized the extension icon to 1024×1024 to meet the VS Code Marketplace's maximum icon size.
 
+## 2.3.2
+
+This version was not published to the VS Code Marketplace or Open VSX. Its changes are included in
+2.3.3.
+
 ## 2.3.1
 
 ### Fixed
