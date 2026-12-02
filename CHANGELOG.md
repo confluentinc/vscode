@@ -12,6 +12,7 @@ All notable changes to this extension will be documented in this file.
   host. Previously, activating another extension such as GitHub Copilot Chat after this one could
   freeze the extension host at full CPU, leaving all extensions unresponsive. Caught errors in other
   extensions are also no longer slowed down.
+- Resized the extension icon to 1024×1024 to meet the VS Code Marketplace's maximum icon size.
 
 ## 2.3.1
 
