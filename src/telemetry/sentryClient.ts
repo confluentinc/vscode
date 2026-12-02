@@ -91,10 +91,6 @@ export function sentryCaptureException(ex: unknown, hint?: EventHint | undefined
   return sentryCapture(ex, "exception", hint) as unknown;
 }
 
-export function sentryCaptureEvent(event: Event, hint?: EventHint | undefined): Event {
-  return sentryCapture(event, "event", hint) as Event;
-}
-
 export function sentryCapture(
   e: Event | unknown,
   kind: "event" | "exception",

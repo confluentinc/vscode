@@ -4,6 +4,10 @@ All notable changes to this extension will be documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- Successful extension activations are no longer reported to Sentry as error issues.
+
 ## 2.3.2
 
 ### Fixed
