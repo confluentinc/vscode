@@ -453,7 +453,6 @@ describe("utils/timing", () => {
     });
 
     describe("withRequestTimeout", () => {
-      // any value works; 1000ms shows as "1s" in the timeout messages below
       const TIMEOUT_MS = 1000;
 
       it("should fail a request that outlasts its timeout with a RequestTimeoutError", async () => {
@@ -467,7 +466,7 @@ describe("utils/timing", () => {
         );
         const rejected = assert.rejects(pending, (err) => {
           assert.ok(err instanceof RequestTimeoutError);
-          assert.strictEqual(err.message, "Test request timed out after 1s");
+          assert.strictEqual(err.message, `Test request timed out after ${TIMEOUT_MS / 1000}s`);
           return true;
         });
 
@@ -495,7 +494,7 @@ describe("utils/timing", () => {
           pending,
           (err) =>
             err instanceof RequestTimeoutError &&
-            err.message === "Test request (HTTP 500) timed out after 1s",
+            err.message === `Test request (HTTP 500) timed out after ${TIMEOUT_MS / 1000}s`,
         );
 
         await clock.tickAsync(TIMEOUT_MS);
