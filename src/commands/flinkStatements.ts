@@ -316,10 +316,10 @@ async function submitTimeoutMessage(err: unknown): Promise<string | undefined> {
   if (isResponseError(err)) {
     // an unreadable body still gets the fallback message for a 504
     const body = await extractResponseBody(err).catch(() => undefined);
-    return sidecarTimeoutMessage(err.response.status, body, "the Flink gateway");
+    return sidecarTimeoutMessage(err.response.status, body, "Confluent Cloud");
   }
   if (err instanceof SidecarRequestTimeoutError) {
-    return timedOutWaitingFor("the Flink gateway");
+    return timedOutWaitingFor("Confluent Cloud");
   }
   return undefined;
 }
