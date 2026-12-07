@@ -29,12 +29,12 @@ import type { CCloudFlinkDbKafkaCluster } from "../models/kafkaCluster";
 import * as notifications from "../notifications";
 import * as poolQuickpicks from "../quickpicks/flinkComputePools";
 import * as ccloudConnection from "../sidecar/connections/ccloud";
-import { SidecarRequestTimeoutError } from "../sidecar/errors";
 import { UriMetadataKeys } from "../storage/constants";
 import type { ResourceManager } from "../storage/resourceManager";
 import * as telemetry from "../telemetry/events";
 import { UserEvent } from "../telemetry/events";
 import * as fileUtils from "../utils/file";
+import { RequestTimeoutError } from "../utils/timing";
 import { FlinkStatementsViewProvider } from "../viewProviders/flinkStatements";
 import {
   deleteFlinkStatementCommand,
@@ -201,7 +201,7 @@ describe("commands/flinkStatements.ts", () => {
 
     it("should name Confluent Cloud and warn about resubmitting when our own timeout fires", async () => {
       submitStub.rejects(
-        new SidecarRequestTimeoutError("Request to the sidecar", 70_000, new Error("timeout")),
+        new RequestTimeoutError("Request to the sidecar", 70_000, new Error("timeout")),
       );
 
       await submitFlinkStatementCommand(
