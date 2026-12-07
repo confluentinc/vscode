@@ -199,7 +199,7 @@ describe("commands/flinkStatements.ts", () => {
       });
     });
 
-    it("should name the Flink gateway and warn about resubmitting when our own timeout fires", async () => {
+    it("should name Confluent Cloud and warn about resubmitting when our own timeout fires", async () => {
       submitStub.rejects(
         new SidecarRequestTimeoutError("Request to the sidecar", 70_000, new Error("timeout")),
       );
@@ -212,7 +212,7 @@ describe("commands/flinkStatements.ts", () => {
 
       sinon.assert.calledOnceWithExactly(
         showErrorStub,
-        `Timed out waiting for the Flink gateway. ${RESUBMIT_HINT}`,
+        `Timed out waiting for Confluent Cloud. ${RESUBMIT_HINT}`,
       );
       sinon.assert.calledOnce(logErrorStub);
       assert.strictEqual(logErrorStub.firstCall.args[2], undefined);
@@ -234,7 +234,7 @@ describe("commands/flinkStatements.ts", () => {
 
       sinon.assert.calledOnceWithExactly(
         showErrorStub,
-        `Timed out waiting for the Flink gateway. ${RESUBMIT_HINT}`,
+        `Timed out waiting for Confluent Cloud. ${RESUBMIT_HINT}`,
       );
     });
 
