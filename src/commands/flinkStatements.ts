@@ -30,6 +30,11 @@ import { flinkComputePoolQuickPick } from "../quickpicks/flinkComputePools";
 import { flinkDatabaseQuickpick } from "../quickpicks/kafkaClusters";
 import { uriQuickpick } from "../quickpicks/uris";
 import { hasCCloudAuthSession } from "../sidecar/connections/ccloud";
+import {
+  SidecarRequestTimeoutError,
+  sidecarTimeoutMessage,
+  timedOutWaitingFor,
+} from "../sidecar/errors";
 import { UriMetadataKeys } from "../storage/constants";
 import { ResourceManager } from "../storage/resourceManager";
 import type { UriMetadata } from "../storage/types";
@@ -37,6 +42,9 @@ import { UserEvent, logUsage } from "../telemetry/events";
 import { getEditorOrFileContents } from "../utils/file";
 import { FlinkStatementsViewProvider } from "../viewProviders/flinkStatements";
 import { confirmActionOnStatement, openFlinkStatementResultsView } from "./utils/statements";
+
+/** What a statement submit waits on, named in its timeout messages. */
+const FLINK_GATEWAY_TARGET = "the Flink gateway";
 
 const logger = new Logger("commands.flinkStatements");
 
@@ -245,7 +253,15 @@ export async function submitFlinkStatementCommand(
     // Focus again, but don't need to wait for it.
     void statementsView.focus(newStatement.id);
   } catch (err) {
-    if (isResponseError(err) && err.response.status === 400) {
+    const timeoutMessage = await submitTimeoutMessage(err);
+    if (timeoutMessage) {
+      // creating a statement isn't idempotent, so a timeout leaves it unknown whether it exists;
+      // timeouts are expected during network trouble, so they're logged but not sent to Sentry
+      logError(err, "Submit Flink statement timed out");
+      await showErrorNotificationWithButtons(
+        `${timeoutMessage}. The statement may still have been created, so check the Flink Statements view before submitting it again.`,
+      );
+    } else if (isResponseError(err) && err.response.status === 400) {
       // Usually a bad SQL statement.
       // The error string should be JSON, have 'errors' as an array of objs with 'details' human readable messages.
       const objFromResponse = await extractResponseBody(err);
@@ -284,6 +300,24 @@ export async function submitFlinkStatementCommand(
       await showErrorNotificationWithButtons(`Error submitting statement: ${err}`);
     }
   }
+}
+
+/**
+ * A readable message when submitting a statement timed out, either at the sidecar (its 504 names
+ * the Flink host) or at our own client timeout, or `undefined` for any other failure.
+ */
+async function submitTimeoutMessage(err: unknown): Promise<string | undefined> {
+  if (isResponseError(err)) {
+    return sidecarTimeoutMessage(
+      err.response.status,
+      await extractResponseBody(err),
+      FLINK_GATEWAY_TARGET,
+    );
+  }
+  if (err instanceof SidecarRequestTimeoutError) {
+    return timedOutWaitingFor(FLINK_GATEWAY_TARGET);
+  }
+  return undefined;
 }
 
 /**
