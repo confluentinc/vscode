@@ -43,9 +43,6 @@ import { getEditorOrFileContents } from "../utils/file";
 import { FlinkStatementsViewProvider } from "../viewProviders/flinkStatements";
 import { confirmActionOnStatement, openFlinkStatementResultsView } from "./utils/statements";
 
-/** What a statement submit waits on, named in its timeout messages. */
-const FLINK_GATEWAY_TARGET = "the Flink gateway";
-
 const logger = new Logger("commands.flinkStatements");
 
 /** View the SQL statement portion of a FlinkStatement in a read-only document. */
@@ -176,6 +173,8 @@ export async function submitFlinkStatementCommand(
 
   const currentDatabase = currentDatabaseKafkaCluster.name;
 
+  // a timeout only leaves the outcome unknown while creating the statement, not while waiting on it
+  let statementCreated = false;
   try {
     // 5. Gotta grab the organization ID to submit as.
     const ccloudLoader = CCloudResourceLoader.getInstance();
@@ -200,6 +199,7 @@ export async function submitFlinkStatementCommand(
     };
 
     const newStatement = await submitFlinkStatement(submission);
+    statementCreated = true;
 
     if (newStatement.status.phase === Phase.FAILED) {
       // Immediate failure of the statement. User gave us something
@@ -253,13 +253,19 @@ export async function submitFlinkStatementCommand(
     // Focus again, but don't need to wait for it.
     void statementsView.focus(newStatement.id);
   } catch (err) {
-    const timeoutMessage = await submitTimeoutMessage(err);
+    const timeoutMessage = statementCreated ? undefined : await submitTimeoutMessage(err);
     if (timeoutMessage) {
       // creating a statement isn't idempotent, so a timeout leaves it unknown whether it exists;
       // timeouts are expected during network trouble, so they're logged but not sent to Sentry
-      logError(err, "Submit Flink statement timed out");
+      logError(err, `Submit Flink statement "${statementName}" to ${computePool.id} timed out`);
+      logUsage(UserEvent.FlinkStatementAction, {
+        action: "submit_timeout",
+        compute_pool_id: computePool.id,
+        from_flink_workspace: isFromFlinkWorkspace(uriMetadata),
+        snapshot_mode: snapshotMode,
+      });
       await showErrorNotificationWithButtons(
-        `${timeoutMessage}. The statement may still have been created, so check the Flink Statements view before submitting it again.`,
+        `${timeoutMessage}. Statement "${statementName}" may still have been created, so check the Flink Statements view before submitting it again.`,
       );
     } else if (isResponseError(err) && err.response.status === 400) {
       // Usually a bad SQL statement.
@@ -308,14 +314,12 @@ export async function submitFlinkStatementCommand(
  */
 async function submitTimeoutMessage(err: unknown): Promise<string | undefined> {
   if (isResponseError(err)) {
-    return sidecarTimeoutMessage(
-      err.response.status,
-      await extractResponseBody(err),
-      FLINK_GATEWAY_TARGET,
-    );
+    // an unreadable body still gets the fallback message for a 504
+    const body = await extractResponseBody(err).catch(() => undefined);
+    return sidecarTimeoutMessage(err.response.status, body, "the Flink gateway");
   }
   if (err instanceof SidecarRequestTimeoutError) {
-    return timedOutWaitingFor(FLINK_GATEWAY_TARGET);
+    return timedOutWaitingFor("the Flink gateway");
   }
   return undefined;
 }

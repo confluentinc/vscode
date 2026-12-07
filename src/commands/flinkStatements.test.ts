@@ -17,6 +17,7 @@ import { TEST_CCLOUD_ORGANIZATION } from "../../tests/unit/testResources/organiz
 import { createResponseError, proxyTimeoutBody } from "../../tests/unit/testUtils";
 import * as flinkCodeLens from "../codelens/flinkSqlProvider";
 import { FlinkStatementDocumentProvider } from "../documentProviders/flinkStatement";
+import { ResponseError } from "../clients/flinkSql";
 import * as errors from "../errors";
 import { FLINK_SQL_LANGUAGE_ID } from "../flinkSql/constants";
 import * as statementUtils from "../flinkSql/statementUtils";
@@ -31,6 +32,8 @@ import * as ccloudConnection from "../sidecar/connections/ccloud";
 import { SidecarRequestTimeoutError } from "../sidecar/errors";
 import { UriMetadataKeys } from "../storage/constants";
 import type { ResourceManager } from "../storage/resourceManager";
+import * as telemetry from "../telemetry/events";
+import { UserEvent } from "../telemetry/events";
 import * as fileUtils from "../utils/file";
 import { FlinkStatementsViewProvider } from "../viewProviders/flinkStatements";
 import {
@@ -45,7 +48,7 @@ import * as statementsUtils from "./utils/statements";
 
 /** The hint shown when a submit times out, since the statement may have been created anyway. */
 const RESUBMIT_HINT =
-  "The statement may still have been created, so check the Flink Statements view before submitting it again.";
+  'Statement "test-statement" may still have been created, so check the Flink Statements view before submitting it again.';
 
 describe("commands/flinkStatements.ts", () => {
   let sandbox: sinon.SinonSandbox;
@@ -163,6 +166,7 @@ describe("commands/flinkStatements.ts", () => {
     let submitStub: sinon.SinonStub;
     let showErrorStub: sinon.SinonStub;
     let logErrorStub: sinon.SinonStub;
+    let logUsageStub: sinon.SinonStub;
 
     beforeEach(() => {
       sandbox.stub(fileUtils, "getEditorOrFileContents").resolves({ content: "SELECT 1;" });
@@ -172,6 +176,7 @@ describe("commands/flinkStatements.ts", () => {
       submitStub = sandbox.stub(statementUtils, "submitFlinkStatement");
       showErrorStub = sandbox.stub(notifications, "showErrorNotificationWithButtons");
       logErrorStub = sandbox.stub(errors, "logError");
+      logUsageStub = sandbox.stub(telemetry, "logUsage");
     });
 
     it("should name the host, warn about resubmitting, and skip Sentry when the sidecar times out", async () => {
@@ -189,6 +194,9 @@ describe("commands/flinkStatements.ts", () => {
       sinon.assert.calledOnceWithExactly(showErrorStub, `${title}. ${RESUBMIT_HINT}`);
       sinon.assert.calledOnce(logErrorStub);
       assert.strictEqual(logErrorStub.firstCall.args[2], undefined);
+      sinon.assert.calledWithMatch(logUsageStub, UserEvent.FlinkStatementAction, {
+        action: "submit_timeout",
+      });
     });
 
     it("should name the Flink gateway and warn about resubmitting when our own timeout fires", async () => {
@@ -206,7 +214,50 @@ describe("commands/flinkStatements.ts", () => {
         showErrorStub,
         `Timed out waiting for the Flink gateway. ${RESUBMIT_HINT}`,
       );
+      sinon.assert.calledOnce(logErrorStub);
       assert.strictEqual(logErrorStub.firstCall.args[2], undefined);
+    });
+
+    it("should still warn about resubmitting when a 504's body can't be read", async () => {
+      const deadBody = new ReadableStream({
+        start(controller) {
+          controller.error(new TypeError("terminated"));
+        },
+      });
+      submitStub.rejects(new ResponseError(new Response(deadBody, { status: 504 })));
+
+      await submitFlinkStatementCommand(
+        uri,
+        TEST_CCLOUD_FLINK_COMPUTE_POOL,
+        TEST_CCLOUD_FLINK_DB_KAFKA_CLUSTER,
+      );
+
+      sinon.assert.calledOnceWithExactly(
+        showErrorStub,
+        `Timed out waiting for the Flink gateway. ${RESUBMIT_HINT}`,
+      );
+    });
+
+    it("should not warn about resubmitting when a timeout comes after the statement was created", async () => {
+      submitStub.resolves(createFlinkStatement({ name: "test-statement" }));
+      const stubbedStatementsProvider = sandbox.createStubInstance(FlinkStatementsViewProvider);
+      stubbedStatementsProvider.withProgress.callsFake(async (_title, task) => await task());
+      sandbox.stub(FlinkStatementsViewProvider, "getInstance").returns(stubbedStatementsProvider);
+      const title = "flink.us-east-2.aws.confluent.cloud didn't respond within 60s";
+      sandbox
+        .stub(statementUtils, "waitForResultsFetchable")
+        .rejects(
+          createResponseError(504, "Gateway Timeout", JSON.stringify(proxyTimeoutBody(title))),
+        );
+
+      await submitFlinkStatementCommand(
+        uri,
+        TEST_CCLOUD_FLINK_COMPUTE_POOL,
+        TEST_CCLOUD_FLINK_DB_KAFKA_CLUSTER,
+      );
+
+      sinon.assert.calledOnce(showErrorStub);
+      assert.ok(!String(showErrorStub.firstCall.args[0]).includes("may still have been created"));
     });
   });
 
