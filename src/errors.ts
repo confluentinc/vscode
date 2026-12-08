@@ -117,9 +117,11 @@ export function getNestedErrorChain(error: Error): Record<string, string | undef
 function isOrWrapsTimeout(error: Error): boolean {
   let current: Error | undefined = error;
   while (current) {
+    // a 504 means a gateway or proxy gave up waiting upstream, which is just as expected
     if (
       current instanceof SidecarRequestTimeoutError ||
-      current instanceof CCloudReconnectTimeoutError
+      current instanceof CCloudReconnectTimeoutError ||
+      isResponseErrorWithStatus(current, 504)
     ) {
       return true;
     }
@@ -145,8 +147,8 @@ export class CustomError extends Error {
  *
  * `ResponseError` variants will be handled to extract more information from the response itself.
  * Nested errors (with `cause` properties) will be handled to extract the error chain for
- * additional error context. A request or reconnect timeout, or an error caused by one, is logged
- * but never sent to Sentry.
+ * additional error context. A request or reconnect timeout or an HTTP 504, or an error caused by
+ * one, is logged but never sent to Sentry.
  *
  * @param e Error to log
  * @param message Text to add in the logger.error() message and top-level Sentry error message
