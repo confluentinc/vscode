@@ -30,16 +30,13 @@ import { flinkComputePoolQuickPick } from "../quickpicks/flinkComputePools";
 import { flinkDatabaseQuickpick } from "../quickpicks/kafkaClusters";
 import { uriQuickpick } from "../quickpicks/uris";
 import { hasCCloudAuthSession } from "../sidecar/connections/ccloud";
-import {
-  SidecarRequestTimeoutError,
-  sidecarTimeoutMessage,
-  timedOutWaitingFor,
-} from "../sidecar/errors";
+import { sidecarTimeoutMessage, timedOutWaitingFor } from "../sidecar/errors";
 import { UriMetadataKeys } from "../storage/constants";
 import { ResourceManager } from "../storage/resourceManager";
 import type { UriMetadata } from "../storage/types";
 import { UserEvent, logUsage } from "../telemetry/events";
 import { getEditorOrFileContents } from "../utils/file";
+import { RequestTimeoutError } from "../utils/timing";
 import { FlinkStatementsViewProvider } from "../viewProviders/flinkStatements";
 import { confirmActionOnStatement, openFlinkStatementResultsView } from "./utils/statements";
 
@@ -318,7 +315,7 @@ async function submitTimeoutMessage(err: unknown): Promise<string | undefined> {
     const body = await extractResponseBody(err).catch(() => undefined);
     return sidecarTimeoutMessage(err.response.status, body, "Confluent Cloud");
   }
-  if (err instanceof SidecarRequestTimeoutError) {
+  if (err instanceof RequestTimeoutError) {
     return timedOutWaitingFor("Confluent Cloud");
   }
   return undefined;
