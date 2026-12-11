@@ -466,7 +466,10 @@ describe("utils/timing", () => {
         );
         const rejected = assert.rejects(pending, (err) => {
           assert.ok(err instanceof RequestTimeoutError);
-          assert.strictEqual(err.message, `Test request timed out after ${TIMEOUT_MS / 1000}s`);
+          assert.strictEqual<string>(
+            err.message,
+            `Test request timed out after ${TIMEOUT_MS / 1000}s`,
+          );
           return true;
         });
 
