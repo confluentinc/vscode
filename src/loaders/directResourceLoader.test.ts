@@ -11,6 +11,7 @@ import { TEST_DIRECT_CONNECTION_ID } from "../../tests/unit/testResources/connec
 import * as directGraphQl from "../graphql/direct";
 import { DirectEnvironment } from "../models/environment";
 import type { EnvironmentId } from "../models/resource";
+import { COARSE_LOAD_RETRY_COOLDOWN_MS } from "./cachingResourceLoader";
 import { DirectResourceLoader } from "./directResourceLoader";
 
 describe("DirectResourceLoader", () => {
@@ -64,7 +65,8 @@ describe("DirectResourceLoader", () => {
       assert.deepStrictEqual(refreshedEnvironments, [myEnvironment], "third fetch");
     });
 
-    it("should not cache when getDirectResources returns undefined and retry on next call", async () => {
+    it("should not cache when getDirectResources returns undefined and retry after the cooldown", async () => {
+      const clock = sandbox.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
       // Stub getDirectResources to return undefined (simulating GraphQL query failure)
       getDirectResourcesStub.resolves(undefined);
 
@@ -72,13 +74,15 @@ describe("DirectResourceLoader", () => {
       sinon.assert.calledOnce(getDirectResourcesStub);
       assert.deepStrictEqual(environments, []);
 
-      // Call again, should call the stub again since nothing was cached
+      // Call again after the cooldown, should call the stub again since nothing was cached
+      clock.tick(COARSE_LOAD_RETRY_COOLDOWN_MS + 1);
       const secondCallEnvironments = await loader.getEnvironments();
       sinon.assert.calledTwice(getDirectResourcesStub);
       assert.deepStrictEqual(secondCallEnvironments, []);
 
       // Now fix the stub to return a valid environment
       getDirectResourcesStub.resolves(myEnvironment);
+      clock.tick(COARSE_LOAD_RETRY_COOLDOWN_MS + 1);
       const thirdCallEnvironments = await loader.getEnvironments();
       sinon.assert.calledThrice(getDirectResourcesStub);
       assert.deepStrictEqual(thirdCallEnvironments, [myEnvironment]);
@@ -88,16 +92,35 @@ describe("DirectResourceLoader", () => {
       sinon.assert.calledThrice(getDirectResourcesStub); // Should still be 3 calls
       assert.deepStrictEqual(fourthCallEnvironments, [myEnvironment]);
     });
-  });
 
-  describe("getSchemaRegistryForEnvironmentId()", () => {
-    it("should fetch the environments once when getDirectResources returns undefined", async () => {
+    it("should not refetch during the cooldown after getDirectResources returns undefined", async () => {
       getDirectResourcesStub.resolves(undefined);
 
-      const schemaRegistry = await loader.getSchemaRegistryForEnvironmentId(myEnvironment.id);
+      await loader.getEnvironments();
+      const environments = await loader.getEnvironments();
 
       sinon.assert.calledOnce(getDirectResourcesStub);
-      assert.strictEqual(schemaRegistry, undefined);
+      assert.deepStrictEqual(environments, []);
+    });
+
+    it("should refetch on a deep refresh during the cooldown", async () => {
+      getDirectResourcesStub.resolves(undefined);
+      await loader.getEnvironments();
+      getDirectResourcesStub.resolves(myEnvironment);
+
+      const environments = await loader.getEnvironments(true);
+
+      sinon.assert.calledTwice(getDirectResourcesStub);
+      assert.deepStrictEqual(environments, [myEnvironment]);
+    });
+
+    it("should fetch once for a deep refresh followed by a plain call when the load returns undefined", async () => {
+      getDirectResourcesStub.resolves(undefined);
+
+      await loader.getEnvironments(true);
+      await loader.getSchemaRegistries();
+
+      sinon.assert.calledOnce(getDirectResourcesStub);
     });
   });
 
@@ -142,6 +165,15 @@ describe("DirectResourceLoader", () => {
   });
 
   describe("getSchemaRegistryForEnvironmentId()", () => {
+    it("should fetch the environments once when getDirectResources returns undefined", async () => {
+      getDirectResourcesStub.resolves(undefined);
+
+      const schemaRegistry = await loader.getSchemaRegistryForEnvironmentId(myEnvironment.id);
+
+      sinon.assert.calledOnce(getDirectResourcesStub);
+      assert.strictEqual(schemaRegistry, undefined);
+    });
+
     it("Returns the schema registry for the specified environment ID", async () => {
       const schemaRegistry = await loader.getSchemaRegistryForEnvironmentId(
         TEST_DIRECT_ENVIRONMENT_ID,
