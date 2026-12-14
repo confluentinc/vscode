@@ -22,6 +22,13 @@ import {
 const logger = new Logger("cachingResourceLoader");
 
 /**
+ * After a coarse load comes back empty-handed (e.g. its GraphQL query timed out), how long later
+ * calls serve what's cached instead of starting another load, so one user action waits for at most
+ * one failed load. A deep refresh skips the wait.
+ */
+export const COARSE_LOAD_RETRY_COOLDOWN_MS = 30_000;
+
+/**
  * Intermediate abstract subclass of ResourceLoader which encapsulates caching of environments,
  * their direct children (Kafka clusters, schema registries), and also kafka topics.
  *
@@ -40,6 +47,9 @@ export abstract class CachingResourceLoader<
   /** If in progress of loading the coarse resources, the promise doing so. */
   private currentlyCoarseLoadingPromise: Promise<void> | null = null;
 
+  /** When the last coarse load came back without environments, if it hasn't succeeded since. */
+  private coarseLoadFailedAtMs: number | undefined;
+
   /**
    * Drive the GraphQL query to return all environments for this connection type.
    * Subclasses must implement this method to return the environments
@@ -51,6 +61,7 @@ export abstract class CachingResourceLoader<
   public async reset(): Promise<void> {
     this.coarseLoadingComplete = false;
     this.currentlyCoarseLoadingPromise = null;
+    this.coarseLoadFailedAtMs = undefined;
 
     const rm = getResourceManager();
     await rm.purgeConnectionResources(this.connectionId);
@@ -81,6 +92,12 @@ export abstract class CachingResourceLoader<
       await this.reset();
     } else if (this.coarseLoadingComplete) {
       // If the resources are already loaded, nothing to wait on.
+      return;
+    } else if (
+      this.coarseLoadFailedAtMs !== undefined &&
+      Date.now() - this.coarseLoadFailedAtMs < COARSE_LOAD_RETRY_COOLDOWN_MS
+    ) {
+      // A load just failed; serve what's cached rather than wait on another one.
       return;
     }
 
@@ -117,11 +134,12 @@ export abstract class CachingResourceLoader<
       if (!environments) {
         // GraphQL returned undefined: the query timed out, or (rarely) a Direct connection had no
         // environment. Already was logged. Short circuit here w/o storing anything in the resource
-        // manager. Do _not_ set this.coarseLoadingComplete so that the next call to
-        // ensureResourcesLoaded() will re-fetch the coarse resources for this connection.
+        // manager. Do _not_ set this.coarseLoadingComplete, so the first call to
+        // ensureCoarseResourcesLoaded() after the cooldown re-fetches them.
         logger.warn(
-          `Coarse resources for connectionId ${this.connectionId} not loaded; will refetch on next access`,
+          `Coarse resources for connectionId ${this.connectionId} not loaded; will refetch after ${COARSE_LOAD_RETRY_COOLDOWN_MS / 1000}s`,
         );
+        this.coarseLoadFailedAtMs = Date.now();
         return;
       }
 
@@ -142,6 +160,7 @@ export abstract class CachingResourceLoader<
 
       // If made it to this point, all the coarse resources have been fetched and cached and can be trusted.
       this.coarseLoadingComplete = true;
+      this.coarseLoadFailedAtMs = undefined;
     } catch (error) {
       // Perhaps the user logged out of CCloud while the preloading was in progress, or some other API-level error.
       logger.error(`Error while preloading ${this.connectionId} resources`, { error });
