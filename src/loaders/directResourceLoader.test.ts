@@ -90,6 +90,17 @@ describe("DirectResourceLoader", () => {
     });
   });
 
+  describe("getSchemaRegistryForEnvironmentId()", () => {
+    it("should fetch the environments once when getDirectResources returns undefined", async () => {
+      getDirectResourcesStub.resolves(undefined);
+
+      const schemaRegistry = await loader.getSchemaRegistryForEnvironmentId(myEnvironment.id);
+
+      sinon.assert.calledOnce(getDirectResourcesStub);
+      assert.strictEqual(schemaRegistry, undefined);
+    });
+  });
+
   describe("reset()", () => {
     it("Clears the cached environments", async () => {
       await loader.getEnvironments(); // Load and cache first.

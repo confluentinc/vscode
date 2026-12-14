@@ -728,6 +728,16 @@ describe("CCloudResourceLoader", () => {
       assert.strictEqual(loader["organization"], null);
     });
 
+    it("should not cache anything when getCCloudResources returns undefined", async () => {
+      getEnvironmentsStub.resolves(undefined);
+      getCurrentOrganizationStub.resolves(TEST_CCLOUD_ORGANIZATION);
+
+      await loader["doLoadCoarseResources"]();
+
+      sinon.assert.notCalled(stubbedResourceManager.setEnvironments);
+      assert.strictEqual(loader["coarseLoadingComplete"], false);
+    });
+
     it("should set CCloud resources when available", async () => {
       getEnvironmentsStub.resolves([TEST_CCLOUD_ENVIRONMENT]);
       getCurrentOrganizationStub.resolves(TEST_CCLOUD_ORGANIZATION);

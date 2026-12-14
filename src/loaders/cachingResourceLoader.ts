@@ -115,11 +115,13 @@ export abstract class CachingResourceLoader<
       const environments = await this.getEnvironmentsFromGraphQL();
 
       if (!environments) {
-        // GraphQL returned undefined, which can happen for Direct connections in rare cases.
-        // Already was logged. Short circuit here w/o storing anything in the resource manager.
-        // Do _not_ set this.coarseLoadingComplete so that the next call to ensureResourcesLoaded()
-        // will re-fetch the coarse resources for this connection.
-        logger.warn(`No environments found for connectionId ${this.connectionId}`);
+        // GraphQL returned undefined: the query timed out, or (rarely) a Direct connection had no
+        // environment. Already was logged. Short circuit here w/o storing anything in the resource
+        // manager. Do _not_ set this.coarseLoadingComplete so that the next call to
+        // ensureResourcesLoaded() will re-fetch the coarse resources for this connection.
+        logger.warn(
+          `Coarse resources for connectionId ${this.connectionId} not loaded; will refetch on next access`,
+        );
         return;
       }
 
@@ -206,8 +208,6 @@ export abstract class CachingResourceLoader<
   public async getSchemaRegistryForEnvironmentId(
     environmentId: EnvironmentId,
   ): Promise<SRT | undefined> {
-    await this.ensureCoarseResourcesLoaded();
-
     const schemaRegistries = await this.getSchemaRegistries();
     return schemaRegistries.find(
       (schemaRegistry) => schemaRegistry.environmentId === environmentId,

@@ -33,7 +33,7 @@ export class LocalResourceLoader extends CachingResourceLoader<
     super();
   }
 
-  protected async getEnvironmentsFromGraphQL(): Promise<LocalEnvironment[]> {
+  protected async getEnvironmentsFromGraphQL(): Promise<LocalEnvironment[] | undefined> {
     return await getLocalResources();
   }
 }

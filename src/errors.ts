@@ -114,7 +114,8 @@ export function getNestedErrorChain(error: Error): Record<string, string | undef
   return chain;
 }
 
-function isOrWrapsTimeout(error: Error): boolean {
+/** Whether the error, or any error in its `cause` chain, is a request timeout or a 504. */
+export function isOrWrapsTimeout(error: Error): boolean {
   let current: Error | undefined = error;
   while (current) {
     // a 504 means a gateway or proxy gave up waiting upstream, which is just as expected

@@ -1,6 +1,6 @@
 import { graphql } from "gql.tada";
 import { CCLOUD_CONNECTION_ID } from "../constants";
-import { logError } from "../errors";
+import { isOrWrapsTimeout, logError } from "../errors";
 import { CCloudEnvironment } from "../models/environment";
 import { CCloudFlinkComputePool } from "../models/flinkComputePool";
 import type { KafkaCluster } from "../models/kafkaCluster";
@@ -13,8 +13,9 @@ import { getSidecar } from "../sidecar";
 /**
  * Fetches {@link CCloudEnvironment}s based on a connection ID, sorted by `name`.
  * @remarks Nested `kafkaClusters` are also sorted by name.
+ * @returns `undefined` if the query timed out, so the empty result isn't cached.
  */
-export async function getCCloudResources(): Promise<CCloudEnvironment[]> {
+export async function getCCloudResources(): Promise<CCloudEnvironment[] | undefined> {
   let envs: CCloudEnvironment[] = [];
 
   const query = graphql(`
@@ -57,7 +58,9 @@ export async function getCCloudResources(): Promise<CCloudEnvironment[]> {
   } catch (error) {
     logError(error, "CCloud environments", { extra: { connectionId: CCLOUD_CONNECTION_ID } });
     void showErrorNotificationWithButtons(`Failed to fetch CCloud resources: ${error}`);
-    return envs;
+    // only a timeout is worth refetching; other errors (e.g. signed out) would re-notify on every
+    // refresh
+    return error instanceof Error && isOrWrapsTimeout(error) ? undefined : envs;
   }
 
   const environments = response.ccloudConnectionById?.environments;
