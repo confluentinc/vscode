@@ -50,6 +50,9 @@ export abstract class CachingResourceLoader<
   /** When the last coarse load came back without environments, if it hasn't succeeded since. */
   private coarseLoadFailedAtMs: number | undefined;
 
+  /** Bumped by {@link reset}, so a load that started before a reset can't start the cooldown. */
+  private coarseLoadGeneration: number = 0;
+
   /**
    * Drive the GraphQL query to return all environments for this connection type.
    * Subclasses must implement this method to return the environments
@@ -62,6 +65,7 @@ export abstract class CachingResourceLoader<
     this.coarseLoadingComplete = false;
     this.currentlyCoarseLoadingPromise = null;
     this.coarseLoadFailedAtMs = undefined;
+    this.coarseLoadGeneration++;
 
     const rm = getResourceManager();
     await rm.purgeConnectionResources(this.connectionId);
@@ -93,10 +97,7 @@ export abstract class CachingResourceLoader<
     } else if (this.coarseLoadingComplete) {
       // If the resources are already loaded, nothing to wait on.
       return;
-    } else if (
-      this.coarseLoadFailedAtMs !== undefined &&
-      Date.now() - this.coarseLoadFailedAtMs < COARSE_LOAD_RETRY_COOLDOWN_MS
-    ) {
+    } else if (this.isInCoarseLoadCooldown()) {
       // A load just failed; serve what's cached rather than wait on another one.
       return;
     }
@@ -112,6 +113,15 @@ export abstract class CachingResourceLoader<
     await this.currentlyCoarseLoadingPromise;
   }
 
+  /** Whether a coarse load failed within the cooldown. A clock that moved backward ends it. */
+  private isInCoarseLoadCooldown(): boolean {
+    if (this.coarseLoadFailedAtMs === undefined) {
+      return false;
+    }
+    const elapsedMs = Date.now() - this.coarseLoadFailedAtMs;
+    return elapsedMs >= 0 && elapsedMs < COARSE_LOAD_RETRY_COOLDOWN_MS;
+  }
+
   /**
    * Load the {@link Environment}s and their direct children (Kafka clusters, schema registry) into
    * the resource manager.
@@ -125,6 +135,7 @@ export abstract class CachingResourceLoader<
     // Start loading the resources for this connection idfrom sidecar API into the resource manager for local caching.
     // If the loading fails at any time (including, say, the user logs out of CCloud while in progress), then
     // an exception will be thrown and the loadingComplete flag will remain false.
+    const generation = this.coarseLoadGeneration;
     try {
       const resourceManager = getResourceManager();
 
@@ -139,7 +150,9 @@ export abstract class CachingResourceLoader<
         logger.warn(
           `Coarse resources for connectionId ${this.connectionId} not loaded; will refetch after ${COARSE_LOAD_RETRY_COOLDOWN_MS / 1000}s`,
         );
-        this.coarseLoadFailedAtMs = Date.now();
+        if (generation === this.coarseLoadGeneration) {
+          this.coarseLoadFailedAtMs = Date.now();
+        }
         return;
       }
 
@@ -160,15 +173,17 @@ export abstract class CachingResourceLoader<
 
       // If made it to this point, all the coarse resources have been fetched and cached and can be trusted.
       this.coarseLoadingComplete = true;
-      this.coarseLoadFailedAtMs = undefined;
     } catch (error) {
       // Perhaps the user logged out of CCloud while the preloading was in progress, or some other API-level error.
       logger.error(`Error while preloading ${this.connectionId} resources`, { error });
       throw error;
     } finally {
       // Regardless of success or failure, clear the currently loading promise so that the next call to
-      // ensureResourcesLoaded() can start again from scratch if needed.
-      this.currentlyCoarseLoadingPromise = null;
+      // ensureResourcesLoaded() can start again from scratch if needed. A load that a reset
+      // superseded leaves the newer load's promise alone.
+      if (generation === this.coarseLoadGeneration) {
+        this.currentlyCoarseLoadingPromise = null;
+      }
     }
   }
 

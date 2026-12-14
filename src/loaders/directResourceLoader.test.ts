@@ -65,62 +65,129 @@ describe("DirectResourceLoader", () => {
       assert.deepStrictEqual(refreshedEnvironments, [myEnvironment], "third fetch");
     });
 
-    it("should not cache when getDirectResources returns undefined and retry after the cooldown", async () => {
-      const clock = sandbox.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
-      // Stub getDirectResources to return undefined (simulating GraphQL query failure)
-      getDirectResourcesStub.resolves(undefined);
+    describe("when getDirectResources returns undefined", () => {
+      let clock: sinon.SinonFakeTimers;
 
-      const environments = await loader.getEnvironments();
-      sinon.assert.calledOnce(getDirectResourcesStub);
-      assert.deepStrictEqual(environments, []);
+      beforeEach(() => {
+        clock = sandbox.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+        getDirectResourcesStub.resolves(undefined);
+      });
 
-      // Call again after the cooldown, should call the stub again since nothing was cached
-      clock.tick(COARSE_LOAD_RETRY_COOLDOWN_MS + 1);
-      const secondCallEnvironments = await loader.getEnvironments();
-      sinon.assert.calledTwice(getDirectResourcesStub);
-      assert.deepStrictEqual(secondCallEnvironments, []);
+      it("should not cache, and should retry after the cooldown", async () => {
+        const environments = await loader.getEnvironments();
+        sinon.assert.calledOnce(getDirectResourcesStub);
+        assert.deepStrictEqual(environments, []);
 
-      // Now fix the stub to return a valid environment
-      getDirectResourcesStub.resolves(myEnvironment);
-      clock.tick(COARSE_LOAD_RETRY_COOLDOWN_MS + 1);
-      const thirdCallEnvironments = await loader.getEnvironments();
-      sinon.assert.calledThrice(getDirectResourcesStub);
-      assert.deepStrictEqual(thirdCallEnvironments, [myEnvironment]);
+        // Call again after the cooldown, should call the stub again since nothing was cached
+        clock.tick(COARSE_LOAD_RETRY_COOLDOWN_MS + 1);
+        const secondCallEnvironments = await loader.getEnvironments();
+        sinon.assert.calledTwice(getDirectResourcesStub);
+        assert.deepStrictEqual(secondCallEnvironments, []);
 
-      // Fourth call should use cache now
-      const fourthCallEnvironments = await loader.getEnvironments();
-      sinon.assert.calledThrice(getDirectResourcesStub); // Should still be 3 calls
-      assert.deepStrictEqual(fourthCallEnvironments, [myEnvironment]);
-    });
+        // Now fix the stub to return a valid environment
+        getDirectResourcesStub.resolves(myEnvironment);
+        clock.tick(COARSE_LOAD_RETRY_COOLDOWN_MS + 1);
+        const thirdCallEnvironments = await loader.getEnvironments();
+        sinon.assert.calledThrice(getDirectResourcesStub);
+        assert.deepStrictEqual(thirdCallEnvironments, [myEnvironment]);
 
-    it("should not refetch during the cooldown after getDirectResources returns undefined", async () => {
-      getDirectResourcesStub.resolves(undefined);
+        // Fourth call should use cache now
+        const fourthCallEnvironments = await loader.getEnvironments();
+        sinon.assert.calledThrice(getDirectResourcesStub); // Should still be 3 calls
+        assert.deepStrictEqual(fourthCallEnvironments, [myEnvironment]);
+      });
 
-      await loader.getEnvironments();
-      const environments = await loader.getEnvironments();
+      it("should not refetch during the cooldown", async () => {
+        await loader.getEnvironments();
+        clock.tick(COARSE_LOAD_RETRY_COOLDOWN_MS - 1);
 
-      sinon.assert.calledOnce(getDirectResourcesStub);
-      assert.deepStrictEqual(environments, []);
-    });
+        const environments = await loader.getEnvironments();
 
-    it("should refetch on a deep refresh during the cooldown", async () => {
-      getDirectResourcesStub.resolves(undefined);
-      await loader.getEnvironments();
-      getDirectResourcesStub.resolves(myEnvironment);
+        sinon.assert.calledOnce(getDirectResourcesStub);
+        assert.deepStrictEqual(environments, []);
+      });
 
-      const environments = await loader.getEnvironments(true);
+      it("should refetch on a deep refresh during the cooldown", async () => {
+        await loader.getEnvironments();
+        getDirectResourcesStub.resolves(myEnvironment);
 
-      sinon.assert.calledTwice(getDirectResourcesStub);
-      assert.deepStrictEqual(environments, [myEnvironment]);
-    });
+        const environments = await loader.getEnvironments(true);
 
-    it("should fetch once for a deep refresh followed by a plain call when the load returns undefined", async () => {
-      getDirectResourcesStub.resolves(undefined);
+        sinon.assert.calledTwice(getDirectResourcesStub);
+        assert.deepStrictEqual(environments, [myEnvironment]);
+      });
 
-      await loader.getEnvironments(true);
-      await loader.getSchemaRegistries();
+      it("should not refetch after a deep refresh whose load returned undefined", async () => {
+        await loader.getEnvironments(true);
 
-      sinon.assert.calledOnce(getDirectResourcesStub);
+        const schemaRegistries = await loader.getSchemaRegistries();
+
+        sinon.assert.calledOnce(getDirectResourcesStub);
+        assert.deepStrictEqual(schemaRegistries, []);
+      });
+
+      it("should not start the cooldown from a load that a reset superseded", async () => {
+        let finishStaleLoad: (value: undefined) => void = () => {};
+        getDirectResourcesStub.onFirstCall().returns(
+          new Promise<undefined>((resolve) => {
+            finishStaleLoad = resolve;
+          }),
+        );
+        const staleLoad = loader.getEnvironments();
+        await loader.reset();
+        finishStaleLoad(undefined);
+        await staleLoad;
+        getDirectResourcesStub.resolves(myEnvironment);
+
+        const environments = await loader.getEnvironments();
+
+        sinon.assert.calledTwice(getDirectResourcesStub);
+        assert.deepStrictEqual(environments, [myEnvironment]);
+      });
+
+      it("should wait for the current load when a superseded load finishes first", async () => {
+        let finishStaleLoad: (value: undefined) => void = () => {};
+        let finishCurrentLoad: (value: DirectEnvironment) => void = () => {};
+        getDirectResourcesStub.onFirstCall().returns(
+          new Promise<undefined>((resolve) => {
+            finishStaleLoad = resolve;
+          }),
+        );
+        let markCurrentLoadStarted: () => void = () => {};
+        const currentLoadStarted = new Promise<void>((resolve) => {
+          markCurrentLoadStarted = resolve;
+        });
+        getDirectResourcesStub.onSecondCall().callsFake(() => {
+          markCurrentLoadStarted();
+          return new Promise<DirectEnvironment>((resolve) => {
+            finishCurrentLoad = resolve;
+          });
+        });
+        const staleLoad = loader.getEnvironments();
+        const currentLoad = loader.getEnvironments(true);
+        await currentLoadStarted;
+        finishStaleLoad(undefined);
+        await staleLoad;
+
+        const waitingCall = loader.getEnvironments();
+        finishCurrentLoad(myEnvironment);
+        const environments = await waitingCall;
+        await currentLoad;
+
+        sinon.assert.calledTwice(getDirectResourcesStub);
+        assert.deepStrictEqual(environments, [myEnvironment]);
+      });
+
+      it("should treat a clock that moved backward as the cooldown having ended", async () => {
+        await loader.getEnvironments();
+        clock.setSystemTime(Date.now() - 60 * 60 * 1000);
+        getDirectResourcesStub.resolves(myEnvironment);
+
+        const environments = await loader.getEnvironments();
+
+        sinon.assert.calledTwice(getDirectResourcesStub);
+        assert.deepStrictEqual(environments, [myEnvironment]);
+      });
     });
   });
 
