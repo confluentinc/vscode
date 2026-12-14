@@ -8,6 +8,7 @@ import { loadFixtureFromFile } from "../../tests/fixtures/utils";
 import {
   createResponseError,
   createSingleUseResponseError,
+  proxyTimeoutBody,
   ResponseErrorSource,
 } from "../../tests/unit/testUtils";
 import type { GetSqlv1StatementResult200Response } from "../clients/flinkSql";
@@ -30,6 +31,15 @@ import type {
   ResultsViewerStorageState,
 } from "../webview/flink-statement-results";
 import type { StatementMeta } from "./flinkStatementResultsManager";
+import { TRANSIENT_RETRY_DEADLINE_MS } from "./flinkStatementResultsManager";
+import {
+  FLINK_GATEWAY_PROXY_TIMEOUT_SECONDS,
+  FLINK_GATEWAY_TIMEOUT_MS,
+} from "../sidecar/constants";
+import { CCloudReconnectTimeoutError, SidecarRequestTimeoutError } from "../sidecar/errors";
+
+/** How long the sidecar waits on the Flink gateway before answering 504. */
+const SIDECAR_PROXY_TIMEOUT_MS = FLINK_GATEWAY_PROXY_TIMEOUT_SECONDS * 1000;
 
 /** A successful results response carrying no rows. */
 const EMPTY_RESULTS_RESPONSE: GetSqlv1StatementResult200Response = {
@@ -780,6 +790,73 @@ describe("FlinkStatementResultsViewModel and FlinkStatementResultsManager", () =
 
       // 4 transient calls + the 409s' full 60-attempt budget, untouched by them
       sinon.assert.callCount(stub, 64);
+    });
+
+    it("should tell the user which host timed out once transient retries run out", async () => {
+      const title = `flink.us-east-2.aws.confluent.cloud didn't respond within ${FLINK_GATEWAY_PROXY_TIMEOUT_SECONDS}s`;
+      ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult.rejects(
+        createResponseError(504, "Gateway Timeout", JSON.stringify(proxyTimeoutBody(title))),
+      );
+
+      const fetchPromise = ctx.manager.fetchResults();
+      await clock.tickAsync(MAX_TRANSIENT_BACKOFFS_MS);
+      await fetchPromise;
+
+      assert.deepStrictEqual(ctx.manager["_latestError"](), {
+        message: `${title}. Reopen the results to try again.`,
+      });
+      assert.equal(ctx.manager["_state"](), "completed");
+    });
+
+    it("should not retry a results fetch that the sidecar timed out", async () => {
+      // the attempt takes the sidecar's full Flink timeout before it answers 504
+      ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult.callsFake(
+        () =>
+          new Promise((_resolve, reject) =>
+            setTimeout(
+              () => reject(createResponseError(504, "Gateway Timeout", "{}")),
+              SIDECAR_PROXY_TIMEOUT_MS,
+            ),
+          ),
+      );
+
+      const fetchPromise = ctx.manager.fetchResults();
+      await clock.tickAsync(TRANSIENT_RETRY_DEADLINE_MS * 2);
+      await fetchPromise;
+
+      // the attempt ends at the retry deadline, so no second one starts
+      sinon.assert.callCount(ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult, 1);
+    });
+
+    it("should tell the user a results fetch timed out", async () => {
+      ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult.rejects(
+        new SidecarRequestTimeoutError(
+          "Request to the sidecar",
+          FLINK_GATEWAY_TIMEOUT_MS,
+          new Error("timeout"),
+        ),
+      );
+
+      await ctx.manager.fetchResults();
+
+      assert.deepStrictEqual(ctx.manager["_latestError"](), {
+        message: "Timed out waiting for results. Reopen the results to try again.",
+      });
+      assert.equal(ctx.manager["_state"](), "completed");
+    });
+
+    it("should tell the user to sign in again when a results fetch gives up on reconnecting", async () => {
+      ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult.rejects(
+        new CCloudReconnectTimeoutError("Timed out reconnecting"),
+      );
+
+      await ctx.manager.fetchResults();
+
+      assert.deepStrictEqual(ctx.manager["_latestError"](), {
+        message:
+          "Timed out reconnecting to Confluent Cloud. Sign in again, then reopen the results.",
+      });
+      assert.equal(ctx.manager["_state"](), "completed");
     });
 
     it("should leave the error response body readable for logging", async () => {

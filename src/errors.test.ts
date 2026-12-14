@@ -1,6 +1,6 @@
 import * as assert from "assert";
 import * as sinon from "sinon";
-import { createResponseError } from "../tests/unit/testUtils";
+import { createResponseError, ResponseErrorSource } from "../tests/unit/testUtils";
 import type { ResponseError } from "./clients/sidecar";
 import {
   extractResponseBody,
@@ -11,6 +11,9 @@ import {
   logError,
 } from "./errors";
 import { Logger } from "./logging";
+import { SIDECAR_REQUEST_TIMEOUT_MS } from "./sidecar/constants";
+import { CCloudReconnectTimeoutError, SidecarRequestTimeoutError } from "./sidecar/errors";
+import * as sentryClient from "./telemetry/sentryClient";
 
 describe("errors.ts logError()", () => {
   let sandbox: sinon.SinonSandbox;
@@ -98,6 +101,62 @@ describe("errors.ts logError()", () => {
       responseErrorType: error.name,
     });
   });
+
+  it("should send an error to Sentry when given Sentry context", async () => {
+    const captureStub = sandbox.stub(sentryClient, "sentryCaptureException");
+
+    await logError(new Error("uh oh"), "test message", { extra: { foo: "bar" } });
+
+    sinon.assert.calledOnce(captureStub);
+  });
+
+  const timeout = new SidecarRequestTimeoutError(
+    "GET /test",
+    SIDECAR_REQUEST_TIMEOUT_MS,
+    undefined,
+  );
+  const gatewayTimeout = createResponseError(
+    504,
+    "Gateway Timeout",
+    "{}",
+    ResponseErrorSource.SchemaRegistryRest,
+  );
+  for (const [label, error] of [
+    ["a request timeout", timeout],
+    ["an error caused by a request timeout", new Error("fetch failed", { cause: timeout })],
+    ["a reconnect timeout", new CCloudReconnectTimeoutError("Timed out reconnecting")],
+    ["a gateway timeout response", gatewayTimeout],
+    [
+      "an error caused by a gateway timeout response",
+      new Error("Timed out waiting for Schema Registry", { cause: gatewayTimeout }),
+    ],
+  ] as const) {
+    it(`should log ${label} locally but keep it out of Sentry`, async () => {
+      const captureStub = sandbox.stub(sentryClient, "sentryCaptureException");
+
+      await logError(error, "test message", { extra: { foo: "bar" } });
+
+      sinon.assert.calledOnce(loggerErrorSpy);
+      sinon.assert.notCalled(captureStub);
+    });
+  }
+
+  const serverError = createResponseError(500, "Internal Server Error", "{}");
+  for (const [label, error] of [
+    ["a non-timeout response error", serverError],
+    [
+      "an error caused by a non-timeout response error",
+      new Error("failed", { cause: serverError }),
+    ],
+  ] as const) {
+    it(`should still send ${label} to Sentry`, async () => {
+      const captureStub = sandbox.stub(sentryClient, "sentryCaptureException");
+
+      await logError(error, "test message", { extra: { foo: "bar" } });
+
+      sinon.assert.calledOnce(captureStub);
+    });
+  }
 });
 
 describe("errors.ts hasErrorCause()", () => {

@@ -33,3 +33,42 @@ export const SIDECAR_LOGFILE_NAME = "vscode-confluent-sidecar.log";
 export const SIDECAR_FORMATTED_LOGFILE_NAME = "vscode-confluent-sidecar-formatted.log";
 
 export const MOMENTARY_PAUSE_MS = 500; // half a second.
+
+/**
+ * Per-attempt budget for a sidecar REST call to return its response headers, above the sidecar's
+ * own ~20s upstream timeout. Reading the body afterwards isn't covered. Changing it moves
+ * {@link SCHEMA_REGISTRY_PROXY_TIMEOUT_SECONDS}, which has a matching default in ide-sidecar.
+ */
+export const SIDECAR_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * {@link SIDECAR_REQUEST_TIMEOUT_MS} for Flink gateway requests (statements, their results, and
+ * workspaces), which the sidecar gives longer upstream because creating a statement can take over
+ * 20s. Changing it moves {@link FLINK_GATEWAY_PROXY_TIMEOUT_SECONDS}, which has a matching default
+ * in ide-sidecar.
+ */
+export const FLINK_GATEWAY_TIMEOUT_MS = 70_000;
+/** Above the sidecar's 60s CCloud consume hold, plus its follow-up schema fetches. */
+export const CONSUME_TIMEOUT_MS = 120_000;
+/** The sidecar may run two 40s-capped fetches in a row to answer one query, so up to 80s. */
+export const GRAPHQL_TIMEOUT_MS = 90_000;
+/**
+ * How long a request waits for an expired CCloud session to reconnect before failing. Long enough
+ * for one more sidecar token refresh: about 5-11s until the retry starts, its 90s deadline, then a
+ * 5s status check, so about 106s.
+ */
+export const CCLOUD_RECONNECT_TIMEOUT_MS = 120_000;
+/**
+ * The sidecar's Schema Registry proxy deadline per request (Direct and Local connections). It's 10s
+ * under {@link SIDECAR_REQUEST_TIMEOUT_MS}, so the sidecar's error naming Schema Registry arrives
+ * before ours fires. It overrides ide-sidecar's
+ * `ide-sidecar.cluster-proxy.schema-registry-timeout-seconds` default in `application.yml`, so when
+ * this value changes, change that default too, and the reverse.
+ */
+export const SCHEMA_REGISTRY_PROXY_TIMEOUT_SECONDS = (SIDECAR_REQUEST_TIMEOUT_MS - 10_000) / 1000;
+/**
+ * The sidecar's deadline per proxied Flink gateway request, 10s under
+ * {@link FLINK_GATEWAY_TIMEOUT_MS} so the sidecar's error naming the Flink host arrives first. It
+ * overrides ide-sidecar's `ide-sidecar.webclient.ccloud-flink-timeout-seconds` default in
+ * `application.yml`, so when this value changes, change that default too, and the reverse.
+ */
+export const FLINK_GATEWAY_PROXY_TIMEOUT_SECONDS = (FLINK_GATEWAY_TIMEOUT_MS - 10_000) / 1000;

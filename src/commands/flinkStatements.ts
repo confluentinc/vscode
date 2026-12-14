@@ -30,6 +30,11 @@ import { flinkComputePoolQuickPick } from "../quickpicks/flinkComputePools";
 import { flinkDatabaseQuickpick } from "../quickpicks/kafkaClusters";
 import { uriQuickpick } from "../quickpicks/uris";
 import { hasCCloudAuthSession } from "../sidecar/connections/ccloud";
+import {
+  SidecarRequestTimeoutError,
+  sidecarTimeoutMessage,
+  timedOutWaitingFor,
+} from "../sidecar/errors";
 import { UriMetadataKeys } from "../storage/constants";
 import { ResourceManager } from "../storage/resourceManager";
 import type { UriMetadata } from "../storage/types";
@@ -168,6 +173,8 @@ export async function submitFlinkStatementCommand(
 
   const currentDatabase = currentDatabaseKafkaCluster.name;
 
+  // a timeout only leaves the outcome unknown while creating the statement, not while waiting on it
+  let statementCreated = false;
   try {
     // 5. Gotta grab the organization ID to submit as.
     const ccloudLoader = CCloudResourceLoader.getInstance();
@@ -192,6 +199,7 @@ export async function submitFlinkStatementCommand(
     };
 
     const newStatement = await submitFlinkStatement(submission);
+    statementCreated = true;
 
     if (newStatement.status.phase === Phase.FAILED) {
       // Immediate failure of the statement. User gave us something
@@ -245,7 +253,21 @@ export async function submitFlinkStatementCommand(
     // Focus again, but don't need to wait for it.
     void statementsView.focus(newStatement.id);
   } catch (err) {
-    if (isResponseError(err) && err.response.status === 400) {
+    const timeoutMessage = statementCreated ? undefined : await submitTimeoutMessage(err);
+    if (timeoutMessage) {
+      // creating a statement isn't idempotent, so a timeout leaves it unknown whether it exists;
+      // timeouts are expected during network trouble, so they're logged but not sent to Sentry
+      logError(err, `Submit Flink statement "${statementName}" to ${computePool.id} timed out`);
+      logUsage(UserEvent.FlinkStatementAction, {
+        action: "submit_timeout",
+        compute_pool_id: computePool.id,
+        from_flink_workspace: isFromFlinkWorkspace(uriMetadata),
+        snapshot_mode: snapshotMode,
+      });
+      await showErrorNotificationWithButtons(
+        `${timeoutMessage}. Statement "${statementName}" may still have been created, so check the Flink Statements view before submitting it again.`,
+      );
+    } else if (isResponseError(err) && err.response.status === 400) {
       // Usually a bad SQL statement.
       // The error string should be JSON, have 'errors' as an array of objs with 'details' human readable messages.
       const objFromResponse = await extractResponseBody(err);
@@ -284,6 +306,22 @@ export async function submitFlinkStatementCommand(
       await showErrorNotificationWithButtons(`Error submitting statement: ${err}`);
     }
   }
+}
+
+/**
+ * A readable message when submitting a statement timed out, either at the sidecar (its 504 names
+ * the Flink host) or at our own client timeout, or `undefined` for any other failure.
+ */
+async function submitTimeoutMessage(err: unknown): Promise<string | undefined> {
+  if (isResponseError(err)) {
+    // an unreadable body still gets the fallback message for a 504
+    const body = await extractResponseBody(err).catch(() => undefined);
+    return sidecarTimeoutMessage(err.response.status, body, "Confluent Cloud");
+  }
+  if (err instanceof SidecarRequestTimeoutError) {
+    return timedOutWaitingFor("Confluent Cloud");
+  }
+  return undefined;
 }
 
 /**

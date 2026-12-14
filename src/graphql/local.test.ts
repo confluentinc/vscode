@@ -13,6 +13,7 @@ import { LOCAL_CONNECTION_ID } from "../constants";
 import { ENABLE_MEDUSA_CONTAINER } from "../extensionSettings/constants";
 import type { SidecarHandle } from "../sidecar";
 import * as sidecarLocalConnections from "../sidecar/connections/local";
+import { SidecarRequestTimeoutError } from "../sidecar/errors";
 import { getLocalResources } from "./local";
 
 describe("local.ts getLocalResources()", () => {
@@ -42,6 +43,17 @@ describe("local.ts getLocalResources()", () => {
     const result = await getLocalResources();
 
     assert.deepStrictEqual(result, []);
+    sinon.assert.calledOnce(showErrorNotificationStub);
+  });
+
+  it("returns undefined and shows notification if the graphql call times out", async () => {
+    sidecarStub.query.rejects(
+      new SidecarRequestTimeoutError("GraphQL request to the sidecar", 90_000, new Error("abort")),
+    );
+
+    const result = await getLocalResources();
+
+    assert.strictEqual(result, undefined);
     sinon.assert.calledOnce(showErrorNotificationStub);
   });
 
@@ -99,6 +111,7 @@ describe("local.ts getLocalResources()", () => {
 
     const result = await getLocalResources();
 
+    assert.ok(result);
     assert.strictEqual(result.length, 1);
     assert.strictEqual(result[0].id, "local-connection-id");
     assert.strictEqual(result[0].kafkaClusters[0].id, "kafka-cluster-id");
@@ -128,6 +141,7 @@ describe("local.ts getLocalResources()", () => {
 
     const result = await getLocalResources();
 
+    assert.ok(result);
     assert.strictEqual(result.length, 1);
     assert.strictEqual(result[0].id, "local-connection-id");
     assert.strictEqual(result[0].kafkaClusters[0].id, "kafka-cluster-id");
@@ -166,6 +180,7 @@ describe("local.ts getLocalResources()", () => {
 
       const result = await getLocalResources();
 
+      assert.ok(result);
       assert.strictEqual(result.length, 1);
       assert.strictEqual(result[0].kafkaClusters.length, 1);
       assert.ok(result[0].schemaRegistry);
@@ -179,6 +194,7 @@ describe("local.ts getLocalResources()", () => {
 
       const result = await getLocalResources();
 
+      assert.ok(result);
       assert.strictEqual(result.length, 1);
       assert.strictEqual(result[0].kafkaClusters.length, 0, "Should have no Kafka clusters");
       assert.strictEqual(result[0].schemaRegistry, undefined, "Should have no Schema Registry");
@@ -204,6 +220,7 @@ describe("local.ts getLocalResources()", () => {
 
       const result = await getLocalResources();
 
+      assert.ok(result);
       assert.strictEqual(result.length, 1);
       assert.strictEqual(result[0].medusa, undefined, "Should not have Medusa when not running");
     });
@@ -231,6 +248,7 @@ describe("local.ts getLocalResources()", () => {
 
       const result = await getLocalResources();
 
+      assert.ok(result);
       // Should not have even tried to discover Medusa since integration is disabled.
       sinon.assert.notCalled(discoverMedusaStub);
 
