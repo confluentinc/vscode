@@ -5,6 +5,7 @@ import { getShowErrorNotificationWithButtonsStub } from "../../tests/stubs/notif
 import { getSidecarStub } from "../../tests/stubs/sidecar";
 
 import type { SidecarHandle } from "../sidecar";
+import { SidecarRequestTimeoutError } from "../sidecar/errors";
 import { getCCloudResources } from "./ccloud";
 
 describe("ccloud.ts getCCloudResources()", () => {
@@ -28,6 +29,17 @@ describe("ccloud.ts getCCloudResources()", () => {
     const result = await getCCloudResources();
 
     assert.deepStrictEqual(result, []);
+    sinon.assert.calledOnce(showErrorNotificationStub);
+  });
+
+  it("Returns undefined and shows notification if query times out", async () => {
+    sidecarStub.query.rejects(
+      new SidecarRequestTimeoutError("GraphQL request to the sidecar", 90_000, new Error("abort")),
+    );
+
+    const result = await getCCloudResources();
+
+    assert.strictEqual(result, undefined);
     sinon.assert.calledOnce(showErrorNotificationStub);
   });
 
@@ -93,6 +105,7 @@ describe("ccloud.ts getCCloudResources()", () => {
 
     const result = await getCCloudResources();
 
+    assert.ok(result);
     assert.strictEqual(result.length, 1);
     assert.strictEqual(result[0].id, "env1");
     assert.strictEqual(result[0].name, "Environment 1");
@@ -138,6 +151,7 @@ describe("ccloud.ts getCCloudResources()", () => {
 
     const result = await getCCloudResources();
 
+    assert.ok(result);
     assert.strictEqual(result.length, 1);
     assert.strictEqual(result[0].kafkaClusters.length, 1);
     assert.strictEqual(result[0].schemaRegistry!.environmentId, "env1");
@@ -172,6 +186,7 @@ describe("ccloud.ts getCCloudResources()", () => {
 
     const result = await getCCloudResources();
 
+    assert.ok(result);
     assert.strictEqual(result.length, 1);
     assert.strictEqual(result[0].flinkComputePools.length, 1);
     assert.strictEqual(result[0].flinkComputePools[0].id, "flink1");
@@ -247,6 +262,7 @@ describe("ccloud.ts getCCloudResources()", () => {
 
     const result = await getCCloudResources();
 
+    assert.ok(result);
     assert.strictEqual(result.length, 2);
 
     const env1 = result.find((e) => e.id === "env1")!;
@@ -316,6 +332,7 @@ describe("ccloud.ts getCCloudResources()", () => {
 
     const result = await getCCloudResources();
 
+    assert.ok(result);
     assert.strictEqual(result.length, 2);
     assert.strictEqual(result[0].name, "Environment 1");
     assert.strictEqual(result[1].name, "Environment 2");
@@ -381,6 +398,7 @@ describe("ccloud.ts getCCloudResources()", () => {
 
     const result = await getCCloudResources();
 
+    assert.ok(result);
     assert.strictEqual(result.length, 1);
     const environment = result[0];
 
