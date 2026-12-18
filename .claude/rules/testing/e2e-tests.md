@@ -13,7 +13,11 @@ paths:
 
 ## Requirements
 
-- Docker must be running for local Kafka/SR instances
+- Docker must be running: `npx gulp e2e` pulls the local Kafka/SR images before any test runs, even
+  when `@local` tests are excluded (`-x "@local"`)
+- A repo-root `.env` with the `E2E_*` variables (template: `.env.example`; CI writes it with
+  `make setup-test-env`). It's loaded with `configDotenv()`, so a missing file isn't an error: the
+  CCloud and Direct tests just get `undefined` credentials and fail later
 - Extension Development Host launched via Playwright's `electron.launch()` API
 
 ## Key Patterns
@@ -71,3 +75,21 @@ happens to list first, leaking test-created resources into an unrelated environm
   the statement reaches a terminal phase (its tree item's context value flips to `deletable`). Stop
   a running statement and wait for a terminal status before the right-click, or the context menu
   shows only "Copy Name". `FlinkStatementsView.deleteStatement` encapsulates this.
+
+## CCloud Sign-in & Rate Limits
+
+- **Every CCloud test signs in from scratch**: the `connectionItem` fixture calls
+  `setupCCloudConnection` per test, and the session dies with the sidecar. Each sign-in spends
+  rate-limit budget on an org that concurrent CI jobs share, so add CCloud tests sparingly and reuse
+  the fixture rather than adding sign-ins inside a test.
+- **A 429 is a skip, never a retry.** `setupCCloudConnection` watches for the "Exceeded rate limit"
+  warning and calls `testInfo.skip`, because a Playwright retry only adds more 429s. Keep that
+  behavior in any new sign-in path.
+- **Catching only to attach a screenshot? Rethrow.** A swallowed error shows up a step later as an
+  unrelated timeout (e.g. `aria-expanded` never becoming `true`), which hides the real cause.
+
+## Prove the Test Can Fail
+
+Before calling a new test done, break the product (not the test), e.g. no-op the command handler,
+and confirm it fails on the assertion you expect. A locator typo, fixture, or launch error doesn't
+count.
