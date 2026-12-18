@@ -3,7 +3,9 @@ name: playwright-triage
 description: >-
   Use when E2E Playwright tests fail, CI reports test failures, the user mentions "triage", "test
   failed", "flaky test", or wants to debug Electron/Playwright test results. Also use when
-  investigating trace.zip files, test screenshots, or Playwright HTML report archives from CI.
+  investigating trace.zip files, test screenshots, or Playwright HTML report archives from CI, when
+  `gulp e2e` or `make test-playwright-e2e` fails locally before any test runs, or when a CCloud test
+  is skipped or fails at sign-in.
 allowed-tools:
   - Read
   - Bash
@@ -205,20 +207,42 @@ Combine evidence from all sources:
 3. **Trace** shows the action sequence leading to failure
 4. **Logs** show backend errors or timing issues
 
+## Signals That Change the Diagnosis
+
+Check for these before digging into a trace:
+
+| Signal                                                              | Meaning                                                                                                                |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Test **skipped** with "CCloud sign-in hit rate limiting (HTTP 429)" | Shared test org was throttled, not a code failure (see the E2E rule's rate-limit section)                              |
+| `ccloud-auth-failure.png` attachment                                | The browser login step failed (credentials, login page change, or outage). Read it first: a later timeout is a symptom |
+| CCloud item never reaches `aria-expanded="true"`                    | Look for `ccloud-auth-failure.png` or a 429 warning before suspecting the Resources view                               |
+| `Test setup cache file not found`                                   | The `setup` project (`tests/e2e/global.setup.ts`) didn't run or failed (e.g. started with `--no-deps`)                 |
+| `No VSIX file found in the out/ directory`                          | Ran Playwright directly without `npx gulp bundle`; `npx gulp e2e` bundles first                                        |
+
+## Local Run Doctor
+
+| Symptom                                                  | Check                                                                                                                          |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| CCloud/Direct tests fail at sign-in or connection create | `ls .env` at the repo root; it must define the `E2E_*` variables                                                               |
+| `gulp e2e` fails before any test, on `docker pull`       | `docker info` succeeds                                                                                                         |
+| Only `@local` tests fail                                 | `docker ps` lists the local Kafka and Schema Registry containers; if not, read the extension log for the container start error |
+
 ## CI Artifact Pipeline Reference
 
 How test artifacts are created and uploaded in CI:
 
-1. **Tests run** via `npx gulp e2e` (see `Gulpfile.js:899-929`)
-2. **Reporters** configured in `tests/e2e/playwright.config.ts:32-47`:
+1. **Tests run** via `npx gulp e2e` (the `e2eRun` task in `Gulpfile.js`)
+2. **Reporters** configured in the `reporter:` key of `tests/e2e/playwright.config.ts`:
    - CI uses `blob` reporter (one zip per test in `blob-report/`)
    - Local uses `html` reporter (generates `playwright-report/` directly)
-3. **Blob reports merged** into HTML report by `mk-files/semaphore.mk:87-93`:
+3. **Blob reports merged** into HTML report by the `merge-blob-reports` target in
+   `mk-files/semaphore.mk`:
    - `npx playwright merge-reports --reporter html blob-report`
    - Result tarred with `tar -zcvf` (this is why the `.zip` is actually a gzipped tarball)
    - Pushed to Semaphore as
      `playwright-reports/playwright-report-<platform>-<arch>-vscode-<version>--<suite>.zip`
-4. **Raw test-results** also pushed from `semaphore.yml:105-110` (directory push, also tar+gzip)
+4. **Raw test-results** also pushed by the "Linux x64 Stable: Tests" block epilogue in
+   `.semaphore/semaphore.yml` (directory push, also tar+gzip)
 
 Key files for understanding the CI flow:
 
