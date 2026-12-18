@@ -15,7 +15,7 @@ import { KafkaClusterItem } from "../objects/views/viewItems/KafkaClusterItem";
 import { SchemaRegistryItem } from "../objects/views/viewItems/SchemaRegistryItem";
 import type { DirectConnectionForm } from "../objects/webviews/DirectConnectionFormWebview";
 import { Tag } from "../tags";
-import { KAFKA_BOOTSTRAP_SERVERS, SCHEMA_REGISTRY_URL } from "../test-resources";
+import { CCLOUD_KAFKA_BOOTSTRAP_SERVERS, CCLOUD_SCHEMA_REGISTRY_URL } from "../test-resources";
 import type {
   DirectConnectionKafkaConfig,
   DirectConnectionSchemaRegistryConfig,
@@ -87,7 +87,7 @@ test.describe("Direct Connection CRUD Lifecycle", { tag: [Tag.DirectConnectionCR
         test.beforeEach(async () => {
           if (configType === ConfigType.Kafka || configType === ConfigType.KafkaAndSchemaRegistry) {
             kafkaConfig = {
-              bootstrapServers: KAFKA_BOOTSTRAP_SERVERS,
+              bootstrapServers: CCLOUD_KAFKA_BOOTSTRAP_SERVERS,
               authType: SupportedAuthType.API,
               credentials: {
                 api_key: process.env.E2E_KAFKA_API_KEY!,
@@ -100,7 +100,7 @@ test.describe("Direct Connection CRUD Lifecycle", { tag: [Tag.DirectConnectionCR
             configType === ConfigType.KafkaAndSchemaRegistry
           ) {
             schemaRegistryConfig = {
-              uri: SCHEMA_REGISTRY_URL,
+              uri: CCLOUD_SCHEMA_REGISTRY_URL,
               authType: SupportedAuthType.API,
               credentials: {
                 api_key: process.env.E2E_SR_API_KEY!,

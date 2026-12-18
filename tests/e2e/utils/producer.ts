@@ -4,7 +4,7 @@ import { expect } from "@playwright/test";
 import { DEBUG_LOGGING_ENABLED } from "../constants";
 import { ResourcesView } from "../objects/views/ResourcesView";
 import { KafkaClusterItem } from "../objects/views/viewItems/KafkaClusterItem";
-import { KAFKA_BOOTSTRAP_SERVERS } from "../test-resources";
+import { CCLOUD_KAFKA_BOOTSTRAP_SERVERS } from "../test-resources";
 import type { DirectConnectionOptions } from "../types/connection";
 import { ConnectionType, SupportedAuthType } from "../types/connection";
 import type { ProducerOptions } from "../types/topic";
@@ -58,7 +58,7 @@ export async function produceMessages(
     // CCLOUD and DIRECT connections will use the same bootstrap servers and auth mechanism unless
     // otherwise specified by the tests
     bootstrapServers =
-      directConnectionConfig?.kafkaConfig?.bootstrapServers ?? KAFKA_BOOTSTRAP_SERVERS;
+      directConnectionConfig?.kafkaConfig?.bootstrapServers ?? CCLOUD_KAFKA_BOOTSTRAP_SERVERS;
     if (
       directConnectionConfig?.kafkaConfig &&
       directConnectionConfig.kafkaConfig.authType !== SupportedAuthType.None

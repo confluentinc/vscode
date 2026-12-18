@@ -46,10 +46,10 @@ export const CCLOUD_FLINK_COMPUTE_POOL_NAME = CCLOUD_FLINK_COMPUTE_POOLS[0].name
 // in an older `.env`.
 
 /** Bootstrap servers for the Kafka cluster used by direct connections and the test producer. */
-export const KAFKA_BOOTSTRAP_SERVERS: string =
+export const CCLOUD_KAFKA_BOOTSTRAP_SERVERS: string =
   process.env.E2E_KAFKA_BOOTSTRAP_SERVERS || "pkc-921jm.us-east-2.aws.confluent.cloud:9092";
 /** URL of the Schema Registry used by direct connections. */
-export const SCHEMA_REGISTRY_URL: string =
+export const CCLOUD_SCHEMA_REGISTRY_URL: string =
   process.env.E2E_SR_URL || "https://psrc-xqq6z.us-central1.gcp.confluent.cloud";
 
 /** Finds the resource for a given cloud `provider`/`region` in `resources`. */
