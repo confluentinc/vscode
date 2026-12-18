@@ -69,16 +69,17 @@ are being run:
   - Including a configuration for a Kafka cluster:
     - `E2E_KAFKA_API_KEY`: API key for the Kafka cluster
     - `E2E_KAFKA_API_SECRET`: API secret for the Kafka cluster
-    - `E2E_KAFKA_BOOTSTRAP_SERVERS`: Bootstrap servers for the Kafka cluster
   - Including a configuration for a Schema Registry:
     - `E2E_SR_API_KEY`: API key for the Schema Registry server
     - `E2E_SR_API_SECRET`: API secret for the Schema Registry server
-    - `E2E_SR_URL`: URL for the Schema Registry server
 
 Non-secret CCloud resource identifiers (the environment / Kafka cluster / Flink compute-pool display
-names used to pin the right resource in the Resources view) are **not** environment variables - they
-live in [`tests/e2e/test-resources.ts`](e2e/test-resources.ts) so changing them goes through a pull
-request. Update the literals there when the test environment is re-provisioned or renamed.
+names used to pin the right resource in the Resources view, plus the Kafka bootstrap servers and
+Schema Registry URL for direct connections) are **not** required environment variables - they live
+in [`tests/e2e/test-resources.ts`](e2e/test-resources.ts) so changing them goes through a pull
+request. Update the literals there when the test environment is re-provisioned or renamed. To run
+the direct connection tests against your own cluster, set `E2E_KAFKA_BOOTSTRAP_SERVERS` and/or
+`E2E_SR_URL` alongside the matching API keys to override the defaults.
 
 Each test is responsible for deleting the resources it creates (topics, Flink statements, schema
 subjects, artifacts) in its own teardown - there is no global cleanup sweep, so a broad failure
