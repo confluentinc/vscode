@@ -15,9 +15,11 @@ paths:
 
 - Docker must be running: `npx gulp e2e` pulls the local Kafka/SR images before any test runs, even
   when `@local` tests are excluded (`-x "@local"`)
-- A repo-root `.env` with the `E2E_*` variables (template: `.env.example`; CI writes it with
-  `make setup-test-env`). It's loaded with `configDotenv()`, so a missing file isn't an error: the
-  CCloud and Direct tests just get `undefined` credentials and fail later
+- A repo-root `.env` with the `E2E_*` secrets listed per test tag in `tests/README.md` (CI writes it
+  with `make setup-test-env`). It's loaded with `configDotenv()`, so a missing file isn't an error:
+  the CCloud and Direct tests just get `undefined` credentials and fail later
+- **Secrets only in `.env`/Vault**: usernames, passwords, and API keys/secrets. Endpoints, IDs, and
+  resource names go in `tests/e2e/test-resources.ts` (env vars may override, never replace, them)
 - Extension Development Host launched via Playwright's `electron.launch()` API
 
 ## Key Patterns

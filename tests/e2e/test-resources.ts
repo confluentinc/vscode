@@ -4,7 +4,7 @@
  * These live in source (not Vault) on purpose: they aren't sensitive, and routing changes through
  * a pull request gives us review and history when the test environment is re-provisioned or
  * renamed. Only the test user's credentials are sensitive; those stay on the `E2E_USERNAME` /
- * `E2E_PASSWORD` env vars (and the `E2E_KAFKA_*` / `E2E_SR_*` keys for direct connections).
+ * `E2E_PASSWORD` env vars (and the `E2E_KAFKA_API_*` / `E2E_SR_API_*` keys for direct connections).
  *
  * Most tests just need *a* working resource and use the `*_NAME` defaults below. Tests that
  * exercise provider-specific paths (e.g. Flink artifact upload per cloud/region) look one up by
@@ -39,6 +39,18 @@ export const CCLOUD_FLINK_COMPUTE_POOLS: CCloudResource[] = [
 export const CCLOUD_KAFKA_CLUSTER_NAME = CCLOUD_KAFKA_CLUSTERS[0].name;
 /** Default "any available" Flink compute pool for tests that don't care about provider/region. */
 export const CCLOUD_FLINK_COMPUTE_POOL_NAME = CCLOUD_FLINK_COMPUTE_POOLS[0].name;
+
+// Endpoints for direct connections and the test producer. Each must match the cluster/SR that the
+// `E2E_KAFKA_API_*` / `E2E_SR_API_*` keys were created for. The env vars override the defaults so
+// a contributor can point the tests at their own resources; `||` also ignores an empty value left
+// in an older `.env`.
+
+/** Bootstrap servers for the Kafka cluster used by direct connections and the test producer. */
+export const KAFKA_BOOTSTRAP_SERVERS: string =
+  process.env.E2E_KAFKA_BOOTSTRAP_SERVERS || "pkc-921jm.us-east-2.aws.confluent.cloud:9092";
+/** URL of the Schema Registry used by direct connections. */
+export const SCHEMA_REGISTRY_URL: string =
+  process.env.E2E_SR_URL || "https://psrc-xqq6z.us-central1.gcp.confluent.cloud";
 
 /** Finds the resource for a given cloud `provider`/`region` in `resources`. */
 export function findCCloudResource(
