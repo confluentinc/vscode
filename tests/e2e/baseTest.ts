@@ -18,6 +18,7 @@ import {
 import type { CCloudConnectionItem } from "./objects/views/viewItems/CCloudConnectionItem";
 import type { DirectConnectionItem } from "./objects/views/viewItems/DirectConnectionItem";
 import type { LocalConnectionItem } from "./objects/views/viewItems/LocalConnectionItem";
+import { CCLOUD_KAFKA_BOOTSTRAP_SERVERS, CCLOUD_SCHEMA_REGISTRY_URL } from "./test-resources";
 import type { ArtifactConfig } from "./types/artifact";
 import type { DirectConnectionOptions, LocalConnectionOptions } from "./types/connection";
 import { ConnectionType, FormConnectionType, SupportedAuthType } from "./types/connection";
@@ -220,7 +221,7 @@ export const test = testBase.extend<VSCodeFixtures>({
     {
       formConnectionType: FormConnectionType.ConfluentCloud,
       kafkaConfig: {
-        bootstrapServers: process.env.E2E_KAFKA_BOOTSTRAP_SERVERS!,
+        bootstrapServers: CCLOUD_KAFKA_BOOTSTRAP_SERVERS,
         authType: SupportedAuthType.API,
         credentials: {
           api_key: process.env.E2E_KAFKA_API_KEY!,
@@ -228,7 +229,7 @@ export const test = testBase.extend<VSCodeFixtures>({
         },
       },
       schemaRegistryConfig: {
-        uri: process.env.E2E_SR_URL!,
+        uri: CCLOUD_SCHEMA_REGISTRY_URL,
         authType: SupportedAuthType.API,
         credentials: {
           api_key: process.env.E2E_SR_API_KEY!,
