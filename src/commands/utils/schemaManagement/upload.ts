@@ -553,7 +553,8 @@ export async function getNewlyRegisteredVersion(
       },
     );
   } catch (e) {
-    logError(e, "schema version read-back", { extra: { subject, schemaId: String(schemaId) } });
+    // no Sentry context, so the subject name (also in the request URL) stays in the local log
+    logError(e, "schema version read-back");
     // only a replica that never caught up means "not found"; anything else is its own failure
     if (!isResponseErrorWithStatus(e, 404)) {
       reportReadBackFailure(subject);

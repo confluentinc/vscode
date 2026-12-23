@@ -41,6 +41,7 @@ import { KafkaTopic } from "../../../models/topic";
 import * as notifications from "../../../notifications";
 import * as quickPicksSchemas from "../../../quickpicks/schemas";
 import type { SidecarHandle } from "../../../sidecar";
+import * as sentryClient from "../../../telemetry/sentryClient";
 import { getSchemasViewProvider } from "../../../viewProviders/schemas";
 import {
   chooseSubject,
@@ -970,6 +971,21 @@ describe("commands/utils/schemaManagement/upload.ts", function () {
             `Could not read back the version of schema id ${testSchemaId} for subject "${testSubjectName}"` &&
           error.cause === serverError,
       );
+    });
+
+    it("should not send a failed read-back to Sentry", async function () {
+      const captureStub = sandbox.stub(sentryClient, "sentryCaptureException");
+      stubbedSchemasV1Api.getVersions.rejects(
+        new ResponseError(new Response("Server error", { status: 500 })),
+      );
+
+      await assert.rejects(
+        getNewlyRegisteredVersion(stubbedSchemasV1Api, testSubjectName, testSchemaId),
+      );
+      // logError() reads the response body before it would capture anything
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      sinon.assert.notCalled(captureStub);
     });
 
     for (const { description, arrange } of [
