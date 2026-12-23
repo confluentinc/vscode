@@ -14,7 +14,7 @@ import {
   TEST_CCLOUD_FLINK_STATEMENT,
 } from "../../tests/unit/testResources/flinkStatement";
 import { TEST_CCLOUD_ORGANIZATION_ID } from "../../tests/unit/testResources/organization";
-import { createResponseError } from "../../tests/unit/testUtils";
+import { createResponseError, createSingleUseResponseError } from "../../tests/unit/testUtils";
 import type {
   CreateSqlv1Statement201Response,
   CreateSqlv1StatementOperationRequest,
@@ -175,6 +175,37 @@ describe("flinkSql/statementUtils.ts", function () {
       assert.strictEqual(shouldBeNull, null);
 
       sinon.assert.calledOnce(stubbedStatementsApi.getSqlv1Statement);
+    });
+
+    it("should return null for a CCloud 404 with a JSON body", async function () {
+      const statementNotFound = createResponseError(
+        404,
+        "Not Found",
+        JSON.stringify({ errors: [{ status: "404", detail: "statement not found" }] }),
+      );
+      stubbedStatementsApi.getSqlv1Statement.rejects(statementNotFound);
+
+      assert.strictEqual(await refreshFlinkStatement(requestStatement), null);
+    });
+
+    it("should return null for a 404 whose body can't be read", async function () {
+      const unreadable = createSingleUseResponseError(404, "Not Found", "{}");
+      // a consumed body can't be cloned, so reading it again throws
+      await unreadable.response.text();
+      stubbedStatementsApi.getSqlv1Statement.rejects(unreadable);
+
+      assert.strictEqual(await refreshFlinkStatement(requestStatement), null);
+    });
+
+    it("should throw instead of returning null if the 404 is for a missing connection", async function () {
+      const connectionNotFound = createResponseError(
+        404,
+        "Not Found",
+        JSON.stringify({ status: "404", title: "Connection id=vscode-confluent-cloud not found" }),
+      );
+      stubbedStatementsApi.getSqlv1Statement.rejects(connectionNotFound);
+
+      await assert.rejects(refreshFlinkStatement(requestStatement), connectionNotFound);
     });
 
     it("should throw an error if the statement is not completed after REFRESH_STATEMENT_MAX_WAIT_MS milliseconds", async function () {
