@@ -5,8 +5,11 @@ import path from "path";
 import { TextDocument } from "../objects/editor/TextDocument";
 import { Quickpick } from "../objects/quickInputs/Quickpick";
 import { ResourcesView } from "../objects/views/ResourcesView";
-import { FlinkComputePoolItem } from "../objects/views/viewItems/FlinkComputePoolItem";
-import { CCLOUD_KAFKA_CLUSTER_NAME } from "../test-resources";
+import {
+  CCLOUD_ENVIRONMENT_NAME,
+  CCLOUD_FLINK_COMPUTE_POOL_NAME,
+  CCLOUD_KAFKA_CLUSTER_NAME,
+} from "../test-resources";
 import { ConnectionType } from "../types/connection";
 
 /**
@@ -28,11 +31,12 @@ export async function submitFlinkStatement(
   // expand the pinned CCloud env so the compute pools render under it
   await resourcesView.expandConnectionEnvironment(ConnectionType.Ccloud);
   // pick the pinned compute pool to open the Flink Statements view
-  const computePoolLocator = await resourcesView.getFlinkComputePool(ConnectionType.Ccloud);
+  const computePoolName = CCLOUD_FLINK_COMPUTE_POOL_NAME;
+  const computePoolLocator = await resourcesView.getFlinkComputePool(
+    ConnectionType.Ccloud,
+    computePoolName,
+  );
   await computePoolLocator.click();
-
-  const computePoolItem = new FlinkComputePoolItem(page, computePoolLocator);
-  const computePoolName = await computePoolItem.copyName();
 
   // Open the fixture file
   await stubMultipleDialogs(electronApp, [
@@ -52,14 +56,15 @@ export async function submitFlinkStatement(
   // Select the Flink compute pool
   await codeLens.getByText("Set Compute Pool").click();
   const computePoolQuickpick = new Quickpick(page);
-  await computePoolQuickpick.selectItemByText(computePoolName, { exact: true });
+  // pool and cluster names can repeat across envs, so pick within the test env's group
+  await computePoolQuickpick.selectItemInGroup(computePoolName, CCLOUD_ENVIRONMENT_NAME);
   await expect(codeLens.getByText(computePoolName)).toBeVisible();
 
   // Select a Kafka cluster (the quickpick auto-filters to clouds/regions matching the pool, but
-  // there can still be multiple matches; pin via the configured name so we never pick the wrong one)
+  // can still list same-named clusters from other envs)
   await codeLens.getByText("Set Catalog & Database").click();
   const kafkaClusterQuickpick = new Quickpick(page);
-  await kafkaClusterQuickpick.selectItemByText(CCLOUD_KAFKA_CLUSTER_NAME, { exact: true });
+  await kafkaClusterQuickpick.selectItemInGroup(CCLOUD_KAFKA_CLUSTER_NAME, CCLOUD_ENVIRONMENT_NAME);
 
   // Submit the Flink statement
   await flinkSqlDoc.codeLensActions.getByText("Submit Statement").click();

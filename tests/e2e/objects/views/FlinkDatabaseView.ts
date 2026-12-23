@@ -123,8 +123,8 @@ export class FlinkDatabaseView extends SearchableView {
 
   /**
    * Click the "Select Kafka Cluster as Flink Database" nav action in the view title area and pick
-   * a Kafka cluster from the resulting quickpick. Defaults to the configured cluster name for
-   * CCloud so a `.first()` match can't land on another env's cluster.
+   * a Kafka cluster from the resulting quickpick. Defaults to the configured cluster name in the
+   * configured CCloud env, so the pick can't land on another env's cluster.
    * @param clusterLabel - Optional cluster name to identify the Kafka cluster
    */
   private async clickClusterItemFromSelectedDB(clusterLabel?: string): Promise<void> {
@@ -134,7 +134,7 @@ export class FlinkDatabaseView extends SearchableView {
     await expect(kafkaClusterQuickpick.locator).toBeVisible();
 
     const label = clusterLabel ?? CCLOUD_KAFKA_CLUSTER_NAME;
-    await kafkaClusterQuickpick.selectItemByText(label, { exact: true });
+    await kafkaClusterQuickpick.selectItemInGroup(label, CCLOUD_ENVIRONMENT_NAME);
   }
 
   /**
@@ -169,9 +169,8 @@ export class FlinkDatabaseView extends SearchableView {
   }
 
   /**
-   * Select a Kafka cluster as the Flink database, pinned to the uniquely-named cluster configured
-   * for the given `provider`/`region` in {@linkcode CCLOUD_KAFKA_CLUSTERS}, so we can't pick
-   * another env's cluster.
+   * Select a Kafka cluster as the Flink database, pinned to the cluster configured for the given
+   * `provider`/`region` in {@linkcode CCLOUD_KAFKA_CLUSTERS} within the configured CCloud env.
    * @param provider - The cloud provider (e.g., "AWS", "AZURE", "GCP")
    * @param region - The region (e.g., "us-east-2", "eastus")
    */
@@ -181,11 +180,10 @@ export class FlinkDatabaseView extends SearchableView {
     const kafkaClusterQuickpick = new Quickpick(this.page);
     await expect(kafkaClusterQuickpick.locator).toBeVisible();
 
-    // select by the configured cluster's unique name: the quickpick lists clusters from every
-    // visible env, and names differ across envs, so matching by name can't grab another env's
-    // cluster the way a provider/region + `.first()` match would
+    // the quickpick lists clusters from every visible env and the same name can appear in more
+    // than one, so match the configured name within the test env's group
     const clusterName = findCCloudResource(CCLOUD_KAFKA_CLUSTERS, provider, region).name;
-    await kafkaClusterQuickpick.selectItemByText(clusterName, { exact: true });
+    await kafkaClusterQuickpick.selectItemInGroup(clusterName, CCLOUD_ENVIRONMENT_NAME);
   }
 
   /** Get a database resource item by its label/name, optionally within a given container. */
