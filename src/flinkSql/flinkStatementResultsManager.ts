@@ -283,8 +283,7 @@ export class FlinkStatementResultsManager {
       this._statementRefreshInFlight = false;
     }
     this._statementRefreshFailing = false;
-    // a slow refresh can land after an earlier one already stopped the interval (or after
-    // dispose), and with no later tick to correct it, applying it would pin a stale phase
+    // a refresh still in flight when the panel closes lands after dispose(), so drop its result
     if (!this._statementRefreshInterval) {
       return;
     }
