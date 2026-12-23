@@ -19,12 +19,6 @@ export class FlinkComputePoolItem extends ViewItem {
     return descriptionText.trim();
   }
 
-  /** Copy the compute pool's name to the clipboard via the right-click context menu. */
-  async copyName(): Promise<string> {
-    await this.rightClickContextMenuAction("Copy Name");
-    return await readFromClipboard(this.page);
-  }
-
   /** Copy the compute pool's ID to the clipboard via the right-click context menu. */
   async copyId(): Promise<string> {
     await this.rightClickContextMenuAction("Copy ID");
