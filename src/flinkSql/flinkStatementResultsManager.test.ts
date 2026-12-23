@@ -408,6 +408,21 @@ describe("FlinkStatementResultsViewModel and FlinkStatementResultsManager", () =
       assert.ok(ctx.manager["_statementRefreshInterval"]);
     });
 
+    it("should skip refreshing while signed out of CCloud and resume after signing in", async () => {
+      ctx.hasCCloudAuthSessionStub.returns(false);
+      ctx.refreshFlinkStatementStub.resetHistory();
+
+      await ctx.manager["refreshStatement"]();
+
+      sinon.assert.notCalled(ctx.refreshFlinkStatementStub);
+      assert.ok(ctx.manager["_statementRefreshInterval"]);
+
+      ctx.hasCCloudAuthSessionStub.returns(true);
+      await ctx.manager["refreshStatement"]();
+
+      sinon.assert.calledOnce(ctx.refreshFlinkStatementStub);
+    });
+
     it("should log a failed refresh with logError() and keep refreshing", async () => {
       assert.ok(ctx.manager["_statementRefreshInterval"]);
       const logErrorStub = sandbox.stub(errors, "logError");

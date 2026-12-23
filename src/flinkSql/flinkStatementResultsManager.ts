@@ -26,6 +26,7 @@ import {
 } from "../models/flinkStatement";
 import { showErrorNotificationWithButtons } from "../notifications";
 import type { SidecarHandle } from "../sidecar";
+import { hasCCloudAuthSession } from "../sidecar/connections/ccloud";
 import type { ViewMode } from "./flinkStatementResultColumns";
 import type { StatementResultsRow } from "./flinkStatementResults";
 import { parseResults } from "./flinkStatementResults";
@@ -260,6 +261,10 @@ export class FlinkStatementResultsManager {
   }
 
   private async refreshStatement() {
+    // every request made while signed out reruns the sign-out cleanup, so wait for a sign-in
+    if (!hasCCloudAuthSession()) {
+      return;
+    }
     // a slow sidecar can take longer than the interval, and the refresh can't be cancelled
     if (this._statementRefreshInFlight) {
       return;
