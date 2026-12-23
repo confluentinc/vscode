@@ -1,11 +1,12 @@
 import * as assert from "assert";
 import * as sinon from "sinon";
-import { createResponseError } from "../tests/unit/testUtils";
+import { createResponseError, createSingleUseResponseError } from "../tests/unit/testUtils";
 import type { ResponseError } from "./clients/sidecar";
 import {
   extractResponseBody,
   getNestedErrorChain,
   hasErrorCause,
+  isConnectionNotFoundError,
   isResponseErrorWithStatus,
   isTransientResponseError,
   logError,
@@ -167,6 +168,45 @@ describe("errors.ts isResponseErrorWithStatus()", () => {
   it("should return true for a response error with the same status", () => {
     const error = createResponseError(404, "Not Found", "test");
     assert.strictEqual(isResponseErrorWithStatus(error, 404), true);
+  });
+});
+
+describe("errors.ts isConnectionNotFoundError()", () => {
+  const connectionNotFoundBody = JSON.stringify({ title: "Connection id=abc123 not found" });
+
+  it("should return true for the sidecar's missing-connection 404", async () => {
+    const error = createResponseError(404, "Not Found", connectionNotFoundBody);
+
+    assert.strictEqual(await isConnectionNotFoundError(error), true);
+  });
+
+  const otherErrors: { description: string; error: unknown }[] = [
+    {
+      description: "a 404 with another title",
+      error: createResponseError(404, "Not Found", JSON.stringify({ title: "Topic not found" })),
+    },
+    {
+      description: "a 404 with a plain-text body",
+      error: createResponseError(404, "Not Found", "Not Found"),
+    },
+    {
+      description: "another status with the missing-connection title",
+      error: createResponseError(500, "Server Error", connectionNotFoundBody),
+    },
+    { description: "an error without a response", error: new Error("uh oh") },
+  ];
+  for (const { description, error } of otherErrors) {
+    it(`should return false for ${description}`, async () => {
+      assert.strictEqual(await isConnectionNotFoundError(error), false);
+    });
+  }
+
+  it("should leave the body readable for later handlers", async () => {
+    const error = createSingleUseResponseError(404, "Not Found", connectionNotFoundBody);
+
+    await isConnectionNotFoundError(error);
+
+    assert.strictEqual(await error.response.text(), connectionNotFoundBody);
   });
 });
 
