@@ -242,6 +242,14 @@ describe("FlinkStatementResultsViewModel and FlinkStatementResultsManager", () =
     await hasResults(10);
   });
 
+  it("should notify the UI when the visible columns change", () => {
+    ctx.notifyUIStub.resetHistory();
+
+    ctx.manager.handleMessage("SetVisibleColumns", { visibleColumns: ["tempf"] });
+
+    sinon.assert.calledOnce(ctx.notifyUIStub);
+  });
+
   it("should filter and then paginate results based on search query", async () => {
     await vm.toggleColumnVisibility(0);
     await eventually(() => assert.deepEqual(vm.visibleColumns(), ["tempf"]));
@@ -464,6 +472,20 @@ describe("FlinkStatementResultsViewModel and FlinkStatementResultsManager", () =
     await vm.stopStatement();
 
     assert.equal(ctx.flinkSqlStatementsApi.updateSqlv1Statement.callCount, 1);
+  });
+
+  it("should notify the UI when stopping the statement fails", async () => {
+    // stop both timers so only the failed stop can notify
+    ctx.manager.dispose();
+    ctx.flinkSqlStatementsApi.updateSqlv1Statement.rejects(
+      createResponseError(500, "Server Error", "{}"),
+    );
+    let errorWhenNotified: { message: string } | null = null;
+    ctx.notifyUIStub.callsFake(() => (errorWhenNotified = ctx.manager["_latestError"]()));
+
+    await ctx.manager["stopStatement"]();
+
+    assert.deepStrictEqual(errorWhenNotified, { message: "Failed to stop Flink statement" });
   });
 
   describe("with fetchResults not running in a setInterval", () => {

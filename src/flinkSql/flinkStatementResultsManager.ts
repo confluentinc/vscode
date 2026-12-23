@@ -600,6 +600,7 @@ export class FlinkStatementResultsManager {
         extra: { functionName: "stopStatement" },
       });
       this._latestError({ message: "Failed to stop Flink statement" });
+      this.notifyUI();
     }
   }
 
@@ -636,6 +637,7 @@ export class FlinkStatementResultsManager {
       case "SetVisibleColumns": {
         this._visibleColumns(body.visibleColumns ?? null);
         this._filteredResults(this.filterResultsBySearch());
+        this.notifyUI();
         return null;
       }
       case "GetSchema": {
