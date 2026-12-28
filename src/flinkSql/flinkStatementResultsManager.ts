@@ -413,8 +413,9 @@ export class FlinkStatementResultsManager {
         }
 
         if (isResponseError(error)) {
-          // clone before reading, so logError() below can still read the body for Sentry
-          const payload = await extractResponseBody(error);
+          // clone before reading, so logError() below can still read the body for Sentry; an
+          // unreadable body still gets its status's message
+          const payload = await extractResponseBody(error).catch(() => undefined);
           if (!payload?.aborted) {
             const status = error.response.status;
             shouldComplete = status >= 400;

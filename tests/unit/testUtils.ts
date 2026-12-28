@@ -160,6 +160,20 @@ export function createSingleUseResponseError(
   return wrapResponseError(new Response(body, { status, statusText }), source);
 }
 
+/** Create a ResponseError whose body stream fails when read, as when a connection drops mid-body. */
+export function createUnreadableResponseError(
+  status: number,
+  statusText: string = "",
+  source: ResponseErrorSource = ResponseErrorSource.Sidecar,
+): AnyResponseError {
+  const body = new ReadableStream({
+    start(controller) {
+      controller.error(new TypeError("terminated"));
+    },
+  });
+  return wrapResponseError(new Response(body, { status, statusText }), source);
+}
+
 /**
  * Wrap a response in the ResponseError subclass matching its client source, since callers relying
  * on `isResponseError()` need the subdir the error came from.

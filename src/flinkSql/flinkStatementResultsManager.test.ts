@@ -8,6 +8,7 @@ import { loadFixtureFromFile } from "../../tests/fixtures/utils";
 import {
   createResponseError,
   createSingleUseResponseError,
+  createUnreadableResponseError,
   proxyTimeoutBody,
   ResponseErrorSource,
 } from "../../tests/unit/testUtils";
@@ -870,6 +871,21 @@ describe("FlinkStatementResultsViewModel and FlinkStatementResultsManager", () =
 
       assert.deepStrictEqual(ctx.manager["_latestError"](), {
         message: `${title}. Reopen the results to try again.`,
+      });
+      assert.equal(ctx.manager["_state"](), "completed");
+    });
+
+    it("should still say a results fetch timed out when the 504's body can't be read", async () => {
+      ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult.rejects(
+        createUnreadableResponseError(504),
+      );
+
+      const fetchPromise = ctx.manager.fetchResults();
+      await clock.tickAsync(MAX_TRANSIENT_BACKOFFS_MS);
+      await fetchPromise;
+
+      assert.deepStrictEqual(ctx.manager["_latestError"](), {
+        message: "Timed out waiting for Confluent Cloud. Reopen the results to try again.",
       });
       assert.equal(ctx.manager["_state"](), "completed");
     });

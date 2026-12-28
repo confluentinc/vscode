@@ -14,10 +14,13 @@ import {
 import { TEST_CCLOUD_FLINK_COMPUTE_POOL } from "../../tests/unit/testResources/flinkComputePool";
 import { createFlinkStatement } from "../../tests/unit/testResources/flinkStatement";
 import { TEST_CCLOUD_ORGANIZATION } from "../../tests/unit/testResources/organization";
-import { createResponseError, proxyTimeoutBody } from "../../tests/unit/testUtils";
+import {
+  createResponseError,
+  createUnreadableResponseError,
+  proxyTimeoutBody,
+} from "../../tests/unit/testUtils";
 import * as flinkCodeLens from "../codelens/flinkSqlProvider";
 import { FlinkStatementDocumentProvider } from "../documentProviders/flinkStatement";
-import { ResponseError } from "../clients/flinkSql";
 import * as errors from "../errors";
 import { FLINK_SQL_LANGUAGE_ID } from "../flinkSql/constants";
 import * as statementUtils from "../flinkSql/statementUtils";
@@ -219,12 +222,7 @@ describe("commands/flinkStatements.ts", () => {
     });
 
     it("should still warn about resubmitting when a 504's body can't be read", async () => {
-      const deadBody = new ReadableStream({
-        start(controller) {
-          controller.error(new TypeError("terminated"));
-        },
-      });
-      submitStub.rejects(new ResponseError(new Response(deadBody, { status: 504 })));
+      submitStub.rejects(createUnreadableResponseError(504));
 
       await submitFlinkStatementCommand(
         uri,

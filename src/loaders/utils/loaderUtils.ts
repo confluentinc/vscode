@@ -77,13 +77,11 @@ export async function fetchTopics(cluster: KafkaCluster): Promise<TopicData[]> {
         });
         return [];
       }
-      const body = await extractResponseBody(error);
-      const timeoutMessage = sidecarTimeoutMessage(
-        error.response.status,
-        body,
-        "the Kafka cluster",
-      );
-      throw new TopicFetchError(timeoutMessage ?? JSON.stringify(body), error);
+      const { status } = error.response;
+      // an unreadable body still gets a message from its status
+      const body = await extractResponseBody(error).catch(() => undefined);
+      const timeoutMessage = sidecarTimeoutMessage(status, body, "the Kafka cluster");
+      throw new TopicFetchError(timeoutMessage ?? JSON.stringify(body) ?? `HTTP ${status}`, error);
     } else if (error instanceof SidecarRequestTimeoutError) {
       // its message is a diagnostic with the sidecar URL, so name the cluster instead
       throw new TopicFetchError(timedOutWaitingFor("the Kafka cluster"), error);

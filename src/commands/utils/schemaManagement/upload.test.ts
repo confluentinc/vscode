@@ -9,7 +9,11 @@ import {
   getStubbedLocalResourceLoader,
 } from "../../../../tests/stubs/resourceLoaders";
 import { getSidecarStub } from "../../../../tests/stubs/sidecar";
-import { proxyTimeoutBody } from "../../../../tests/unit/testUtils";
+import {
+  createUnreadableResponseError,
+  proxyTimeoutBody,
+  ResponseErrorSource,
+} from "../../../../tests/unit/testUtils";
 import {
   TEST_CCLOUD_KAFKA_TOPIC,
   TEST_CCLOUD_SCHEMA,
@@ -746,15 +750,10 @@ describe("commands/utils/schemaManagement/upload.ts", function () {
     });
 
     it("should keep a sidecar 504 as the cause when its body can't be read", async function () {
-      const unreadable = new ResponseError(
-        new Response(
-          new ReadableStream({
-            start(controller) {
-              controller.error(new TypeError("terminated"));
-            },
-          }),
-          { status: 504 },
-        ),
+      const unreadable = createUnreadableResponseError(
+        504,
+        "",
+        ResponseErrorSource.SchemaRegistryRest,
       );
       mockSchemaSubjectsApi.listVersions.rejects(unreadable);
 
@@ -870,6 +869,29 @@ describe("commands/utils/schemaManagement/upload.ts", function () {
 
       sinon.assert.calledOnceWithExactly(showErrorStub, `Error uploading schema: ${title}`);
     });
+
+    const unreadableBodyCases: [number, string][] = [
+      [504, "Error uploading schema: Timed out waiting for Schema Registry"],
+      [409, "Error 409 uploading schema: status text"],
+      [422, "Error 422 uploading schema: status text"],
+    ];
+    for (const [status, expectedMessage] of unreadableBodyCases) {
+      it(`should still explain a ${status} whose body can't be read`, async function () {
+        const unreadable = createUnreadableResponseError(
+          status,
+          "status text",
+          ResponseErrorSource.SchemaRegistryRest,
+        );
+        stubbedSubjectsV1Api.register.rejects(unreadable);
+
+        await assert.rejects(
+          registerSchema(stubbedSubjectsV1Api, "test-subject", SchemaType.Avro, "{}", true),
+          (err) => err === unreadable,
+        );
+
+        sinon.assert.calledOnceWithExactly(showErrorStub, expectedMessage);
+      });
+    }
 
     it("should name Schema Registry, not the sidecar URL, for a client-side timeout", async function () {
       stubbedSubjectsV1Api.register.rejects(
