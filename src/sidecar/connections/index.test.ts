@@ -21,8 +21,8 @@ import {
 } from ".";
 import type { SidecarHandle } from "..";
 import { getSidecarStub } from "../../../tests/stubs/sidecar";
+import { RequestTimeoutError } from "../../utils/timing";
 import { CONNECTION_TEST_TIMEOUT_MS } from "../constants";
-import { SidecarRequestTimeoutError } from "../errors";
 
 describe("sidecar/connections/index.ts", () => {
   let sandbox: sinon.SinonSandbox;
@@ -55,7 +55,7 @@ describe("sidecar/connections/index.ts", () => {
     });
 
     it(`${testConnection.spec.type}: tryToGetConnection() should throw a timeout instead of reporting no connection`, async () => {
-      const timeout = new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined);
+      const timeout = new RequestTimeoutError("Request to the sidecar", 30_000, undefined);
       stubConnectionsResourceApi.gatewayV1ConnectionsIdGet.rejects(timeout);
 
       await assert.rejects(tryToGetConnection(testConnection.id), timeout);
