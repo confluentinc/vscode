@@ -21,6 +21,7 @@ import {
 } from ".";
 import type { SidecarHandle } from "..";
 import { getSidecarStub } from "../../../tests/stubs/sidecar";
+import { CONNECTION_TEST_TIMEOUT_MS } from "../constants";
 import { SidecarRequestTimeoutError } from "../errors";
 
 describe("sidecar/connections/index.ts", () => {
@@ -103,4 +104,15 @@ describe("sidecar/connections/index.ts", () => {
       await assert.doesNotReject(promise);
     });
   }
+
+  it("tryToCreateConnection() should give a dry run the longer connection test timeout", async () => {
+    stubConnectionsResourceApi.gatewayV1ConnectionsPost.resolves(TEST_DIRECT_CONNECTION);
+
+    await tryToCreateConnection(TEST_DIRECT_CONNECTION.spec, true);
+
+    sinon.assert.calledOnceWithExactly(
+      stubbedSidecar.getConnectionsResourceApi,
+      CONNECTION_TEST_TIMEOUT_MS,
+    );
+  });
 });
