@@ -21,11 +21,11 @@ import * as notifications from "../notifications";
 import { getSidecar } from "../sidecar";
 import * as ccloud from "../sidecar/connections/ccloud";
 import * as watcher from "../sidecar/connections/watcher";
-import { SidecarRequestTimeoutError } from "../sidecar/errors";
 import * as sidecarLogging from "../sidecar/logging";
 import { SecretStorageKeys } from "../storage/constants";
 import type { ResourceManager } from "../storage/resourceManager";
 import { clearWorkspaceState } from "../storage/utils";
+import { RequestTimeoutError } from "../utils/timing";
 import { ConfluentCloudAuthProvider } from "./ccloudProvider";
 import { CCLOUD_SIGN_IN_BUTTON_LABEL } from "./constants";
 import { CCloudConnectionError } from "./errors";
@@ -118,7 +118,7 @@ describe("authn/ccloudProvider.ts", () => {
       });
 
       it("should reject without creating a connection when the connection lookup times out", async () => {
-        const timeout = new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined);
+        const timeout = new RequestTimeoutError("Request to the sidecar", 30_000, undefined);
         getCCloudConnectionStub.rejects(timeout);
 
         await assert.rejects(authProvider.createSession(), timeout);
@@ -366,7 +366,7 @@ describe("authn/ccloudProvider.ts", () => {
           authProvider["updateContextValue"] = updateContextValueStub;
           authProvider["_session"] = cachedSession;
           getCCloudConnectionStub.rejects(
-            new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined),
+            new RequestTimeoutError("Request to the sidecar", 30_000, undefined),
           );
 
           const sessions = await authProvider.getSessions();
@@ -390,7 +390,7 @@ describe("authn/ccloudProvider.ts", () => {
             .resolves(authCompleted);
           authProvider["_session"] = TEST_CCLOUD_AUTH_SESSION;
           getCCloudConnectionStub.rejects(
-            new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined),
+            new RequestTimeoutError("Request to the sidecar", 30_000, undefined),
           );
 
           const sessions = await authProvider.getSessions();
@@ -484,7 +484,7 @@ describe("authn/ccloudProvider.ts", () => {
       it("should reject and stay signed in when the connection lookup times out", async () => {
         const handleSessionRemovedStub = sandbox.stub().resolves();
         authProvider["handleSessionRemoved"] = handleSessionRemovedStub;
-        const timeout = new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined);
+        const timeout = new RequestTimeoutError("Request to the sidecar", 30_000, undefined);
         getCCloudConnectionStub.rejects(timeout);
         authProvider["_session"] = TEST_CCLOUD_AUTH_SESSION;
 
