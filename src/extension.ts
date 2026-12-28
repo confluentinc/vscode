@@ -657,12 +657,12 @@ export async function rehydrateConnections(): Promise<void> {
     // Create the local connection if it doesn't exist yet.
     // (Must happen before we try to GraphQL query it, for instance.)
     async () => {
-      if (!(await getLocalConnection())) {
-        try {
+      try {
+        if (!(await getLocalConnection())) {
           await createLocalConnection();
-        } catch (error) {
-          logger.error("Failed to create local connection for rehydration", { error });
         }
+      } catch (error) {
+        logger.error("Failed to look up or create local connection for rehydration", { error });
       }
     },
     // Do not need to pre-create the distinquished ccloud connection, as its creation is
