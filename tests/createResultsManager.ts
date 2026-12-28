@@ -7,6 +7,7 @@ import { FlinkStatementResultsManager } from "../src/flinkSql/flinkStatementResu
 import { CCloudResourceLoader } from "../src/loaders/ccloudResourceLoader";
 import type { FlinkStatement } from "../src/models/flinkStatement";
 import type * as sidecar from "../src/sidecar";
+import * as ccloudConnections from "../src/sidecar/connections/ccloud";
 import type { WebviewStorage } from "../src/webview/comms/comms";
 import type { ResultsViewerStorageState } from "../src/webview/flink-statement-results";
 import { FlinkStatementResultsViewModel } from "../src/webview/flink-statement-results";
@@ -33,6 +34,7 @@ export interface FlinkStatementResultsManagerTestContext {
   sidecar: sinon.SinonStubbedInstance<sidecar.SidecarHandle>;
   statement: FlinkStatement;
   refreshFlinkStatementStub: sinon.SinonStub;
+  hasCCloudAuthSessionStub: sinon.SinonStub;
   notifyUIStub: sinon.SinonStub;
   resourceLoader: CCloudResourceLoader;
   sandbox: sinon.SinonSandbox;
@@ -76,6 +78,10 @@ export async function createTestResultsManagerContext(
   // Create resource loader and statement mocks
   const resourceLoader = CCloudResourceLoader.getInstance();
   const refreshFlinkStatementStub = sandbox.stub(resourceLoader, "refreshFlinkStatement");
+
+  const hasCCloudAuthSessionStub = sandbox
+    .stub(ccloudConnections, "hasCCloudAuthSession")
+    .returns(true);
 
   const notifyUIStub = sandbox.stub();
 
@@ -150,6 +156,7 @@ export async function createTestResultsManagerContext(
       statement,
       sidecar: mockSidecar,
       refreshFlinkStatementStub,
+      hasCCloudAuthSessionStub,
       flinkSqlStatementsApi,
       flinkSqlStatementResultsApi,
       notifyUIStub,
