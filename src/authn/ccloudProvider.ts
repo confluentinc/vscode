@@ -278,10 +278,15 @@ export class ConfluentCloudAuthProvider
       ]);
     } catch (error) {
       if (error instanceof Error && isOrWrapsTimeout(error)) {
-        // a slow sidecar doesn't mean the user signed out, so keep what we last knew and leave the
-        // cross-workspace secrets alone; the next call checks again
-        logger.warn("getSessions() connection lookup timed out, keeping the current session");
-        return this._session ? [this._session] : [];
+        // a slow sidecar doesn't mean the user signed out, so leave the cross-workspace secrets alone
+        // and only drop the cached session if another workspace's sign-out already cleared them
+        const secrets = await Promise.all([
+          secretStorage.get(SecretStorageKeys.AUTH_SESSION_EXISTS),
+          secretStorage.get(SecretStorageKeys.AUTH_COMPLETED),
+        ]);
+        const signedIn = secrets.some((secret) => !!secret);
+        logger.warn("getSessions() connection lookup timed out", { signedIn });
+        return signedIn && this._session ? [this._session] : [];
       }
       throw error;
     }
