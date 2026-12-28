@@ -281,7 +281,8 @@ export class ConfluentCloudAuthProvider
         throw error;
       }
       // a slow sidecar doesn't mean the user signed out, so keep the current session unless another
-      // workspace's sign-out cleared these secrets while we waited
+      // workspace's sign-out cleared these secrets; never change them here, since other workspaces
+      // act on them
       [sessionSecret, authComplete] = await Promise.all([
         secretStorage.get(SecretStorageKeys.AUTH_SESSION_EXISTS),
         secretStorage.get(SecretStorageKeys.AUTH_COMPLETED),
@@ -289,9 +290,12 @@ export class ConfluentCloudAuthProvider
       // AUTH_COMPLETED is "false" after a failed sign-in
       const signedIn = sessionSecret === "true" || authComplete === "true";
       logger.warn("getSessions() connection lookup timed out", { signedIn });
-      if (signedIn) {
-        return this._session ? [this._session] : [];
+      if (!signedIn && this._session) {
+        await this.handleSessionRemoved();
+        ccloudConnected.fire(false);
+        return [];
       }
+      return this._session ? [this._session] : [];
     }
 
     if (
