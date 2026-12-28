@@ -9,7 +9,7 @@ import {
   FlinkStatementDocumentProvider,
 } from "../documentProviders/flinkStatement";
 import { udfsChanged } from "../emitters";
-import { extractResponseBody, isResponseError, logError } from "../errors";
+import { extractResponseBody, isResponseError, logError, requestTimeoutMessage } from "../errors";
 import { FLINK_SQL_FILE_EXTENSIONS, FLINK_SQL_LANGUAGE_ID } from "../flinkSql/constants";
 import type { IFlinkStatementSubmitParameters } from "../flinkSql/statementUtils";
 import {
@@ -30,11 +30,6 @@ import { flinkComputePoolQuickPick } from "../quickpicks/flinkComputePools";
 import { flinkDatabaseQuickpick } from "../quickpicks/kafkaClusters";
 import { uriQuickpick } from "../quickpicks/uris";
 import { hasCCloudAuthSession } from "../sidecar/connections/ccloud";
-import {
-  SidecarRequestTimeoutError,
-  sidecarTimeoutMessage,
-  timedOutWaitingFor,
-} from "../sidecar/errors";
 import { UriMetadataKeys } from "../storage/constants";
 import { ResourceManager } from "../storage/resourceManager";
 import type { UriMetadata } from "../storage/types";
@@ -253,7 +248,9 @@ export async function submitFlinkStatementCommand(
     // Focus again, but don't need to wait for it.
     void statementsView.focus(newStatement.id);
   } catch (err) {
-    const timeoutMessage = statementCreated ? undefined : await submitTimeoutMessage(err);
+    const timeoutMessage = statementCreated
+      ? undefined
+      : await requestTimeoutMessage(err, "Confluent Cloud");
     if (timeoutMessage) {
       // creating a statement isn't idempotent, so a timeout leaves it unknown whether it exists;
       // timeouts are expected during network trouble, so they're logged but not sent to Sentry
@@ -306,22 +303,6 @@ export async function submitFlinkStatementCommand(
       await showErrorNotificationWithButtons(`Error submitting statement: ${err}`);
     }
   }
-}
-
-/**
- * A readable message when submitting a statement timed out, either at the sidecar (its 504 names
- * the Flink host) or at our own client timeout, or `undefined` for any other failure.
- */
-async function submitTimeoutMessage(err: unknown): Promise<string | undefined> {
-  if (isResponseError(err)) {
-    // an unreadable body still gets the fallback message for a 504
-    const body = await extractResponseBody(err).catch(() => undefined);
-    return sidecarTimeoutMessage(err.response.status, body, "Confluent Cloud");
-  }
-  if (err instanceof SidecarRequestTimeoutError) {
-    return timedOutWaitingFor("Confluent Cloud");
-  }
-  return undefined;
 }
 
 /**
