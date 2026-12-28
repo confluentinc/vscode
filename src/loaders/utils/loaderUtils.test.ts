@@ -12,9 +12,10 @@ import { TEST_CCLOUD_ORGANIZATION_ID } from "../../../tests/unit/testResources/o
 import {
   createResponseError,
   createTestTopicData,
+  createUnreadableResponseError,
   proxyTimeoutBody,
 } from "../../../tests/unit/testUtils";
-import { ConsumerGroupV3Api, ResponseError, TopicV3Api } from "../../clients/kafkaRest";
+import { ConsumerGroupV3Api, TopicV3Api } from "../../clients/kafkaRest";
 import type {
   ConsumerData,
   ConsumerDataList,
@@ -342,6 +343,32 @@ describe("loaderUtils.ts", () => {
         );
       });
 
+      it("fetchTopics should name the Kafka cluster for a sidecar 504 whose body can't be read", async () => {
+        const unreadable = createUnreadableResponseError(504);
+        mockClient.listKafkaTopics.rejects(unreadable);
+
+        await assert.rejects(
+          loaderUtils.fetchTopics(TEST_CCLOUD_KAFKA_CLUSTER),
+          (err) =>
+            err instanceof loaderUtils.TopicFetchError &&
+            err.message === "Timed out waiting for the Kafka cluster" &&
+            err.cause === unreadable,
+        );
+      });
+
+      it("fetchTopics should give the HTTP status for any other error whose body can't be read", async () => {
+        const unreadable = createUnreadableResponseError(503);
+        mockClient.listKafkaTopics.rejects(unreadable);
+
+        await assert.rejects(
+          loaderUtils.fetchTopics(TEST_CCLOUD_KAFKA_CLUSTER),
+          (err) =>
+            err instanceof loaderUtils.TopicFetchError &&
+            err.message === "HTTP 503" &&
+            err.cause === unreadable,
+        );
+      });
+
       it("fetchTopics should name the Kafka cluster, not the sidecar URL, for a client-side timeout", async () => {
         const timeout = new SidecarRequestTimeoutError(
           "Request to the sidecar (GET http://127.0.0.1:26636/kafka/v3/clusters/c/topics)",
@@ -381,16 +408,6 @@ describe("loaderUtils.ts", () => {
       stubbedClient = sandbox.createStubInstance(ConsumerGroupV3Api);
       stubbedSidecar.getConsumerGroupV3Api.returns(stubbedClient);
     });
-
-    /** A response error whose body stream fails when read. */
-    function unreadableResponseError(status: number): ResponseError {
-      const body = new ReadableStream({
-        start(controller) {
-          controller.error(new TypeError("terminated"));
-        },
-      });
-      return new ResponseError(new Response(body, { status }));
-    }
 
     it("should return a ConsumerGroupData array from listKafkaConsumerGroups", async () => {
       const testGroups: ConsumerGroupData[] = [
@@ -497,7 +514,7 @@ describe("loaderUtils.ts", () => {
     });
 
     it("should pass on a response error whose body can't be read unchanged", async () => {
-      const unreadable = unreadableResponseError(500);
+      const unreadable = createUnreadableResponseError(500);
       stubbedClient.listKafkaConsumerGroups.rejects(unreadable);
 
       await assert.rejects(
@@ -507,7 +524,7 @@ describe("loaderUtils.ts", () => {
     });
 
     it("should name the Kafka cluster for a sidecar 504 whose body can't be read", async () => {
-      const unreadable = unreadableResponseError(504);
+      const unreadable = createUnreadableResponseError(504);
       stubbedClient.listKafkaConsumerGroups.rejects(unreadable);
 
       await assert.rejects(

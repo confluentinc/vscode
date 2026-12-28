@@ -492,8 +492,9 @@ export async function registerSchema(
   } catch (e) {
     if (e instanceof ResponseError) {
       const http_code = e.response.status;
-      // falls back to text for a non-JSON body, such as a 504 from a proxy in between
-      const body = await extractResponseBody(e);
+      // falls back to text for a non-JSON body, such as a 504 from a proxy in between, and to
+      // undefined for one that can't be read
+      const body = await extractResponseBody(e).catch(() => undefined);
 
       let message: string | undefined;
       switch (http_code) {
@@ -505,13 +506,15 @@ export async function registerSchema(
           // this schema conflicted with with prior version(s) of the schema
           // Extract out the juicy details from the error message (easier said than done due to
           // surprising inconsistencies).
-          message = `Conflict with prior schema version: ${parseConflictMessage(schemaType, body.message)}`;
+          if (typeof body?.message === "string") {
+            message = `Conflict with prior schema version: ${parseConflictMessage(schemaType, body.message)}`;
+          }
           break;
         case 504:
           message = `Error uploading schema: ${sidecarTimeoutMessage(http_code, body, "Schema Registry")}`;
           break;
         case 422:
-          if (body.error_code === 42201) {
+          if (body?.error_code === 42201) {
             // the schema was invalid / bad syntax. Most of these will end with
             // "details: " followed by a more specific error message. Let's just show that
             // part.
@@ -521,7 +524,7 @@ export async function registerSchema(
       }
 
       if (!message) {
-        // a non-JSON body (such as a proxy's HTML error page) has no message field
+        // an unreadable or non-JSON body (such as a proxy's HTML error page) has no message field
         const detail =
           typeof body?.message === "string"
             ? body.message
