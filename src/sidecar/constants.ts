@@ -47,6 +47,11 @@ export const SIDECAR_REQUEST_TIMEOUT_MS = 30_000;
  * in ide-sidecar.
  */
 export const FLINK_GATEWAY_TIMEOUT_MS = 70_000;
+/**
+ * For testing a direct connection, where the sidecar checks Kafka (up to 15s, plus up to 15s to
+ * close that client) and then Schema Registry (up to 15s) before it answers.
+ */
+export const CONNECTION_TEST_TIMEOUT_MS = 90_000;
 /** Above the sidecar's 60s CCloud consume hold, plus its follow-up schema fetches. */
 export const CONSUME_TIMEOUT_MS = 120_000;
 /** The sidecar may run two 40s-capped fetches in a row to answer one query, so up to 80s. */

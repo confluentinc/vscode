@@ -157,9 +157,15 @@ export class SidecarHandle {
   /**
    * Creates and returns a (Sidecar REST OpenAPI spec) {@link ConnectionsResourceApi} client instance with a preconfigured
    * {@link SidecarRestConfiguration}.
+   * @param timeoutMs How long each request may take, if not the default.
    */
-  public getConnectionsResourceApi(): ConnectionsResourceApi {
-    const config = new SidecarRestConfiguration(this.defaultClientConfigParams);
+  public getConnectionsResourceApi(
+    timeoutMs: number = SIDECAR_REQUEST_TIMEOUT_MS,
+  ): ConnectionsResourceApi {
+    const config = new SidecarRestConfiguration({
+      ...this.defaultClientConfigParams,
+      middleware: buildDefaultMiddleware(timeoutMs),
+    });
     return new ConnectionsResourceApi(config);
   }
 

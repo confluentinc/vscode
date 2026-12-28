@@ -15,6 +15,7 @@ import { isTimeoutReason } from "../utils/timing";
 import type { Message } from "../ws/messageTypes";
 import { MessageType, newMessageHeaders } from "../ws/messageTypes";
 import {
+  CONNECTION_TEST_TIMEOUT_MS,
   CONSUME_TIMEOUT_MS,
   FLINK_GATEWAY_TIMEOUT_MS,
   GRAPHQL_TIMEOUT_MS,
@@ -246,6 +247,24 @@ describe("sidecarHandle sandbox tests", () => {
       assert.strictEqual(timeout.timeoutMs, SIDECAR_REQUEST_TIMEOUT_MS);
       assert.ok(authIndex >= 0 && authIndex < middleware.length - 1);
     });
+
+    for (const { timeoutMs, expected, description } of [
+      { timeoutMs: undefined, expected: SIDECAR_REQUEST_TIMEOUT_MS, description: "default" },
+      {
+        timeoutMs: CONNECTION_TEST_TIMEOUT_MS,
+        expected: CONNECTION_TEST_TIMEOUT_MS,
+        description: "caller's",
+      },
+    ]) {
+      it(`should give connection requests the ${description} timeout`, () => {
+        const api = handle.getConnectionsResourceApi(timeoutMs);
+
+        const timeout = api["configuration"].middleware.at(-1);
+
+        assert.ok(timeout instanceof TimeoutMiddleware);
+        assert.strictEqual(timeout.timeoutMs, expected);
+      });
+    }
 
     it("should give Flink statement requests the Flink gateway timeout", () => {
       const api = handle.getFlinkSqlStatementsApi(TEST_CCLOUD_FLINK_COMPUTE_POOL);
