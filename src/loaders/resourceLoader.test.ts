@@ -28,6 +28,7 @@ import type { Subject } from "../models/schema";
 import { Schema } from "../models/schema";
 import * as notifications from "../notifications";
 import type { SidecarHandle } from "../sidecar";
+import { SidecarRequestTimeoutError } from "../sidecar/errors";
 import { getResourceManager, type ResourceManager } from "../storage/resourceManager";
 import { clearWorkspaceState } from "../storage/utils";
 import { CCloudResourceLoader } from "./ccloudResourceLoader";
@@ -238,6 +239,24 @@ describe("ResourceLoader::checkedGetSubjects()", () => {
       showWarningNotificationWithButtonsStub
         .getCall(0)
         .args[0].startsWith("Route error fetching schema registry subjects"),
+    );
+  });
+
+  it("Returns empty array and opens notification when the request times out", async () => {
+    const showWarningNotificationWithButtonsStub = sandbox.stub(
+      notifications,
+      "showWarningNotificationWithButtons",
+    );
+    getSubjectsStub.rejects(
+      new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined),
+    );
+
+    const result = await loaderInstance.checkedGetSubjects(TEST_LOCAL_SCHEMA_REGISTRY);
+
+    assert.deepStrictEqual(result, []);
+    sinon.assert.calledOnceWithExactly(
+      showWarningNotificationWithButtonsStub,
+      "Timed out fetching schema registry subjects, continuing on without schemas.",
     );
   });
 
