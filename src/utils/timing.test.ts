@@ -346,6 +346,19 @@ describe("utils/timing", () => {
         sinon.assert.calledOnceWithMatch(warn, sinon.match(/2500ms deadline/));
       });
 
+      it("should still retry when the wait ends exactly at deadlineMs", async () => {
+        const op = sandbox.stub();
+        op.onFirstCall().rejects(failure(503));
+        op.onSecondCall().resolves("ok");
+
+        // the first wait is at least 1000ms, which leaves no room for jitter
+        const promise = retryWithBackoff(op, { ...baseOptions, deadlineMs: 1000 });
+        await clock.tickAsync(1000);
+
+        assert.strictEqual(await promise, "ok");
+        sinon.assert.calledTwice(op);
+      });
+
       it("should cut a jittered wait short so the retry still starts inside deadlineMs", async () => {
         // jitter at the top of the 1000-1200ms window, with only 1100ms of budget left
         (Math.random as sinon.SinonStub).returns(0.999);

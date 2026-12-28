@@ -110,7 +110,7 @@ export async function retryWithBackoff<T>(
       const { minMs, maxMs } = backoffWindow(attempt, options, serverDelayMs);
       const remainingMs =
         deadlineMs === undefined ? Infinity : deadlineMs - (Date.now() - startedAt);
-      if (minMs >= remainingMs) {
+      if (minMs > remainingMs) {
         logger.warn(
           `Giving up on ${operationName}: the next ${minMs}ms wait would pass its ${deadlineMs}ms deadline`,
         );
