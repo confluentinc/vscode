@@ -11,7 +11,7 @@ import type {
   TopicV3Api,
 } from "../../clients/kafkaRest";
 import type { Schema as ResponseSchema, SubjectsV1Api } from "../../clients/schemaRegistryRest";
-import { extractResponseBody, isResponseError } from "../../errors";
+import { extractResponseBody, isResponseError, requestTimeoutMessage } from "../../errors";
 import type { IFlinkStatementSubmitParameters } from "../../flinkSql/statementUtils";
 import { Logger } from "../../logging";
 import { ConsumerGroupState } from "../../models/consumerGroup";
@@ -134,16 +134,8 @@ export async function fetchConsumerGroups(cluster: KafkaCluster): Promise<Consum
  * or return `undefined` for any other failure.
  */
 async function kafkaClusterTimeoutError(error: unknown): Promise<Error | undefined> {
-  if (error instanceof SidecarRequestTimeoutError) {
-    return new Error(timedOutWaitingFor("the Kafka cluster"), { cause: error });
-  }
-  if (isResponseError(error)) {
-    // an unreadable body still gets the fallback message for a 504, and leaves other errors alone
-    const body = await extractResponseBody(error).catch(() => undefined);
-    const message = sidecarTimeoutMessage(error.response.status, body, "the Kafka cluster");
-    return message ? new Error(message, { cause: error }) : undefined;
-  }
-  return undefined;
+  const message = await requestTimeoutMessage(error, "the Kafka cluster");
+  return message ? new Error(message, { cause: error }) : undefined;
 }
 
 /** Fetch the members (consumers) of a given Kafka cluster's consumer group ID. */
