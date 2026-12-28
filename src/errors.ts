@@ -232,7 +232,13 @@ async function _logError(
     // one of our ResponseError types, attempt to extract more information before logging
     const responseError = e as AnyResponseError;
     const resp: Response = responseError.response;
-    const errorBody: string = await resp.clone().text();
+    let errorBody: string;
+    try {
+      errorBody = await resp.clone().text();
+    } catch (readError) {
+      // a body that can't be read shouldn't lose the rest of the report
+      errorBody = `<unreadable body: ${readError}>`;
+    }
     logErrorMessage = `Error response: ${message}`;
     errorContext = {
       responseStatus: resp.status,

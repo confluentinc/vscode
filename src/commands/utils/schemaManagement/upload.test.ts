@@ -946,6 +946,8 @@ describe("commands/utils/schemaManagement/upload.ts", function () {
 
     const errorResponseCases: [number, string, RegExp][] = [
       [409, '{"message": "test"}', /Conflict with prior schema version/],
+      // no message to parse, so just give the status
+      [409, "<html>Conflict</html>", /Error 409 uploading schema: unexpected response/],
       [415, '{"message": "test"}', /Unsupported Media Type/],
       [422, '{"message": "test", "error_code": 42201}', /Invalid schema/],
       // uncommon 422 case where error_code isn't present, just pass it through
