@@ -3,6 +3,7 @@ import * as sinon from "sinon";
 import {
   createResponseError,
   createSingleUseResponseError,
+  createUnreadableResponseError,
   ResponseErrorSource,
 } from "../tests/unit/testUtils";
 import type { ResponseError } from "./clients/sidecar";
@@ -61,6 +62,21 @@ describe("errors.ts logError()", () => {
       responseBody: body,
       responseErrorType: error.name,
     });
+  });
+
+  it("should still log and report a ResponseError whose body can't be read", async () => {
+    const captureStub = sandbox.stub(sentryClient, "sentryCaptureException");
+    const error = createUnreadableResponseError(500, "Internal Server Error");
+
+    logError(error, "api call", { extra: { foo: "bar" } });
+    // logError() doesn't return its promise, so let the failed body read settle
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    sinon.assert.calledOnceWithMatch(loggerErrorSpy, "Error response: api call", {
+      responseStatus: 500,
+      responseBody: "<unreadable body: TypeError: terminated>",
+    });
+    sinon.assert.calledOnce(captureStub);
   });
 
   for (const nonError of [null, undefined, 42, "string", {}, []]) {

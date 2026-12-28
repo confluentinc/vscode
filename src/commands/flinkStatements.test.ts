@@ -18,6 +18,7 @@ import {
   createResponseError,
   createUnreadableResponseError,
   proxyTimeoutBody,
+  ResponseErrorSource,
 } from "../../tests/unit/testUtils";
 import * as flinkCodeLens from "../codelens/flinkSqlProvider";
 import { FlinkStatementDocumentProvider } from "../documentProviders/flinkStatement";
@@ -222,7 +223,7 @@ describe("commands/flinkStatements.ts", () => {
     });
 
     it("should still warn about resubmitting when a 504's body can't be read", async () => {
-      submitStub.rejects(createUnreadableResponseError(504));
+      submitStub.rejects(createUnreadableResponseError(504, "", ResponseErrorSource.FlinkSql));
 
       await submitFlinkStatementCommand(
         uri,
