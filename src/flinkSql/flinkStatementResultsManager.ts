@@ -369,6 +369,13 @@ export class FlinkStatementResultsManager {
           true,
         );
 
+        // the response body isn't cancelled by the abort, so a page can still arrive after Stop or
+        // after the panel closes
+        if (this._getResultsAbortController.signal.aborted) {
+          logger.info("Ignoring statement results that arrived after the fetch was aborted");
+          return;
+        }
+
         const resultsData: SqlV1StatementResultResults = response.results ?? {};
 
         this.os.batch(() => {

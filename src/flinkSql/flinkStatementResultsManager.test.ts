@@ -615,6 +615,35 @@ describe("FlinkStatementResultsViewModel and FlinkStatementResultsManager", () =
       assert.equal(ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult.callCount, 1);
     });
 
+    for (const { action, interrupt } of [
+      { action: "Stop", interrupt: () => vm.stopStatement() },
+      { action: "the panel closes", interrupt: () => ctx.manager.dispose() },
+    ]) {
+      it(`should ignore a results page that arrives after ${action}`, async () => {
+        let resolveRequest!: (response: GetSqlv1StatementResult200Response) => void;
+        ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult.returns(
+          new Promise((resolve) => {
+            resolveRequest = resolve;
+          }),
+        );
+        const rowsBefore = ctx.manager["_rawResults"]();
+        const latestBefore = ctx.manager["_latestResult"]();
+        const fetchPromise = ctx.manager.fetchResults();
+        await clock.tickAsync(1);
+        sinon.assert.calledOnce(ctx.flinkSqlStatementResultsApi.getSqlv1StatementResult);
+
+        const interrupted = interrupt();
+        resolveRequest({
+          ...EMPTY_RESULTS_RESPONSE,
+          results: { data: [{ op: 0, row: ["late"] }] },
+        });
+        await Promise.all([fetchPromise, interrupted]);
+
+        assert.strictEqual(ctx.manager["_rawResults"](), rowsBefore);
+        assert.strictEqual(ctx.manager["_latestResult"](), latestBefore);
+      });
+    }
+
     it("should retry get statement results when 409", async () => {
       // Mock the getSqlv1StatementResult to fail with 409 twice then succeed
       // This happens if the statement results are not ready yet
