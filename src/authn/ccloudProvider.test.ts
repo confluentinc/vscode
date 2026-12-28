@@ -397,7 +397,8 @@ describe("authn/ccloudProvider.ts", () => {
 
           assert.deepStrictEqual(sessions, []);
           sinon.assert.calledOnceWithExactly(ccloudConnectedFireStub, false);
-          sinon.assert.calledOnce(handleSessionRemovedStub);
+          sinon.assert.calledOnceWithExactly(handleSessionRemovedStub);
+          sinon.assert.notCalled(stubbedSecretStorage.delete);
         });
       }
 
