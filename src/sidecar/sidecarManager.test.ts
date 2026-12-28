@@ -2,6 +2,7 @@ import * as assert from "assert";
 import "mocha";
 import * as sinon from "sinon";
 import type { Tail } from "tail";
+import { createResponseError } from "../../tests/unit/testUtils";
 import { VersionResourceApi } from "../clients/sidecar";
 import * as errors from "../errors";
 import * as fsWrappers from "../utils/fsWrappers";
@@ -266,6 +267,7 @@ describe("sidecarManager.ts", () => {
       let handle: sinon.SinonStubbedInstance<SidecarHandle>;
       let versionApi: sinon.SinonStubbedInstance<VersionResourceApi>;
       let killSidecarStub: sinon.SinonStub;
+      let getHandleStub: sinon.SinonStub;
 
       beforeEach(() => {
         versionApi = sandbox.createStubInstance(VersionResourceApi);
@@ -274,29 +276,31 @@ describe("sidecarManager.ts", () => {
         handle.getSidecarPid.resolves(1234);
         killSidecarStub = sandbox.stub(utils, "killSidecar").resolves();
         sandbox.stub(utils, "pause").resolves();
-        sandbox.stub(manager, "getHandle").resolves(handle);
+        getHandleStub = sandbox.stub(manager, "getHandle").resolves(handle);
       });
 
-      it("should fail without killing the sidecar when the version check times out", async () => {
-        const timeout = new SidecarRequestTimeoutError(
-          "Request to the sidecar (GET http://127.0.0.1:26636/gateway/v1/version)",
-          SIDECAR_REQUEST_TIMEOUT_MS,
-          new Error("timeout"),
-        );
-        versionApi.gatewayV1VersionGet.rejects(timeout);
+      for (const [label, error] of [
+        [
+          "a client-side timeout",
+          new SidecarRequestTimeoutError(
+            "Request to the sidecar (GET http://127.0.0.1:26636/gateway/v1/version)",
+            SIDECAR_REQUEST_TIMEOUT_MS,
+            new Error("timeout"),
+          ),
+        ],
+        ["a 504", createResponseError(504, "Gateway Timeout", "{}")],
+      ] as const) {
+        it(`should keep using the sidecar when its version check ends in ${label}`, async () => {
+          versionApi.gatewayV1VersionGet.rejects(error);
 
-        await assert.rejects(
-          manager["firstSidecarContactActions"](handle),
-          (err) =>
-            err instanceof Error &&
-            err.message === "Timed out waiting for the sidecar" &&
-            err.cause === timeout,
-        );
+          await manager["firstSidecarContactActions"](handle);
 
-        sinon.assert.notCalled(killSidecarStub);
-        // so the next handle request checks the version again
-        assert.strictEqual(manager["sidecarContacted"], false);
-      });
+          sinon.assert.notCalled(killSidecarStub);
+          sinon.assert.calledOnceWithExactly(logErrorStub, error, sinon.match.string);
+          // so the next handle request checks the version again
+          assert.strictEqual(manager["sidecarContacted"], false);
+        });
+      }
 
       it("should still replace a sidecar that has no version endpoint", async () => {
         versionApi.gatewayV1VersionGet.rejects(new Error("not found"));
@@ -304,6 +308,7 @@ describe("sidecarManager.ts", () => {
         await manager["firstSidecarContactActions"](handle);
 
         sinon.assert.calledOnceWithExactly(killSidecarStub, 1234);
+        sinon.assert.calledOnce(getHandleStub);
       });
     });
 

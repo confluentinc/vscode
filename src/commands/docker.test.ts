@@ -133,7 +133,6 @@ describe("commands/docker.ts runWorkflowWithProgress()", () => {
     sinon.assert.calledOnce(showErrorNotificationStub);
   });
 
-  // once multi-select quickpick is added, update these in follow-on branch.
   it("should name the sidecar, not its URL, and skip Sentry when a workflow times out", async () => {
     const captureStub = sandbox.stub(sentryClient, "sentryCaptureException");
     stubKafkaWorkflow.start.rejects(
@@ -164,6 +163,7 @@ describe("commands/docker.ts runWorkflowWithProgress()", () => {
     sinon.assert.calledOnceWithMatch(captureStub, error);
   });
 
+  // once multi-select quickpick is added, update these in follow-on branch.
   it("should call the Kafka workflow's .start() method when start=true", async () => {
     await runWorkflowWithProgress();
 
