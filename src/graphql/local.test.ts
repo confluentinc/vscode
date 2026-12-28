@@ -13,7 +13,7 @@ import { LOCAL_CONNECTION_ID } from "../constants";
 import { ENABLE_MEDUSA_CONTAINER } from "../extensionSettings/constants";
 import type { SidecarHandle } from "../sidecar";
 import * as sidecarLocalConnections from "../sidecar/connections/local";
-import { SidecarRequestTimeoutError } from "../sidecar/errors";
+import { RequestTimeoutError } from "../utils/timing";
 import { getLocalResources } from "./local";
 
 describe("local.ts getLocalResources()", () => {
@@ -48,7 +48,7 @@ describe("local.ts getLocalResources()", () => {
 
   it("returns undefined and shows notification if the graphql call times out", async () => {
     sidecarStub.query.rejects(
-      new SidecarRequestTimeoutError("GraphQL request to the sidecar", 90_000, new Error("abort")),
+      new RequestTimeoutError("GraphQL request to the sidecar", 90_000, new Error("abort")),
     );
 
     const result = await getLocalResources();
