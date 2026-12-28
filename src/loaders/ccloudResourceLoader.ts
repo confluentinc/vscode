@@ -157,7 +157,7 @@ export class CCloudResourceLoader extends CachingResourceLoader<
   }
 
   /** Fulfill ResourceLoader::getEnvironmentsFromGraphQL */
-  protected async getEnvironmentsFromGraphQL(): Promise<CCloudEnvironment[]> {
+  protected async getEnvironmentsFromGraphQL(): Promise<CCloudEnvironment[] | undefined> {
     // Drive the GQL query.
     return await getCCloudResources();
   }

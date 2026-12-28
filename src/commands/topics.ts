@@ -19,7 +19,7 @@ import { PRODUCE_MESSAGE_SCHEMA } from "../diagnostics/produceMessage";
 import { validateDocument } from "../diagnostics/validateDocument";
 import { getRangeForDocument } from "../documentParsing/json";
 import { MESSAGE_URI_SCHEME } from "../documentProviders/message";
-import { isResponseError, logError } from "../errors";
+import { isResponseError, logError, requestTimeoutMessage } from "../errors";
 import { validateFlinkQueryResources } from "../flinkSql/queryResourceValidation";
 import { openFlinkQueryDocument } from "../flinkSql/statementUtils";
 import { Logger } from "../logging";
@@ -448,7 +448,26 @@ async function produceMessages(
       });
   }
 
-  if (errorResults.length) {
+  // a timed out message may have been delivered anyway, so it isn't reported as a failure
+  const timeoutMessages: string[] = [];
+  const failures: Error[] = [];
+  for (const { error } of errorResults) {
+    const timeoutMessage = await requestTimeoutMessage(error, "the Kafka cluster");
+    if (timeoutMessage) {
+      timeoutMessages.push(timeoutMessage);
+    } else {
+      failures.push(error);
+    }
+  }
+
+  if (timeoutMessages.length) {
+    const them = timeoutMessages.length > 1 ? "them" : "it";
+    void showErrorNotificationWithButtons(
+      `${timeoutMessages[0]}. ${timeoutMessages.length.toLocaleString()}${ofTotal} message${plural} may still have been delivered to topic "${topic.name}", so check the topic before producing ${them} again.`,
+    );
+  }
+
+  if (failures.length) {
     // send all results to the error diagnostics handler since we want the indices of the results
     // for any error diagnostics
     const diagnostics = await handleSchemaValidationErrors(results, messageUri);
@@ -468,16 +487,12 @@ async function produceMessages(
     }
 
     // only display up to the top three non-validation errors and their counts
-    const errorSummary: string = summarizeErrors(
-      errorResults.map((result) => result.error),
-      ["ProduceMessageBadRequestError"],
-      3,
-    );
+    const errorSummary: string = summarizeErrors(failures, ["ProduceMessageBadRequestError"], 3);
 
     // if we only have validation errors, no summary will be shown, but we should provide the
     // "Show Validation Errors" button
     void showErrorNotificationWithButtons(
-      `Failed to produce ${errorResults.length.toLocaleString()}${ofTotal} message${plural} to topic "${topic.name}"${errorSummary ? `:\n${errorSummary}` : ""}`,
+      `Failed to produce ${failures.length.toLocaleString()}${ofTotal} message${plural} to topic "${topic.name}"${errorSummary ? `:\n${errorSummary}` : ""}`,
       buttons,
     );
   }
