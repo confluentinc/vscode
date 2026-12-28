@@ -1,4 +1,5 @@
 import * as assert from "assert";
+import * as sinon from "sinon";
 import * as vscode from "vscode";
 import { getAndActivateExtension } from "../tests/unit/testUtils";
 import { ConfluentCloudAuthProvider } from "./authn/ccloudProvider";
@@ -7,8 +8,11 @@ import {
   getExtensionContext,
   setExtensionContext,
 } from "./context/extension";
+import { DirectConnectionManager } from "./directConnectManager";
 import { ExtensionContextNotSetError } from "./errors";
-import { getRefreshableViewProviders } from "./extension";
+import { getRefreshableViewProviders, rehydrateConnections } from "./extension";
+import * as localConnections from "./sidecar/connections/local";
+import { SidecarRequestTimeoutError } from "./sidecar/errors";
 import { ResourceManager } from "./storage/resourceManager";
 
 describe("Base Extension Test", () => {
@@ -74,6 +78,27 @@ describe("ExtensionContext", () => {
       `${source}: ExtensionContext not set yet`,
     );
   }
+});
+
+describe("rehydrateConnections()", () => {
+  let sandbox: sinon.SinonSandbox;
+
+  beforeEach(() => {
+    sandbox = sinon.createSandbox();
+  });
+
+  afterEach(() => {
+    sandbox.restore();
+  });
+
+  it("should not fail activation when the local connection lookup times out", async () => {
+    sandbox.stub(DirectConnectionManager.getInstance(), "rehydrateConnections").resolves();
+    sandbox
+      .stub(localConnections, "getLocalConnection")
+      .rejects(new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined));
+
+    await assert.doesNotReject(rehydrateConnections());
+  });
 });
 
 describe("Refreshable views tests", () => {

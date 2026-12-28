@@ -21,6 +21,7 @@ import * as notifications from "../notifications";
 import { getSidecar } from "../sidecar";
 import * as ccloud from "../sidecar/connections/ccloud";
 import * as watcher from "../sidecar/connections/watcher";
+import { SidecarRequestTimeoutError } from "../sidecar/errors";
 import * as sidecarLogging from "../sidecar/logging";
 import { SecretStorageKeys } from "../storage/constants";
 import type { ResourceManager } from "../storage/resourceManager";
@@ -343,6 +344,30 @@ describe("authn/ccloudProvider.ts", () => {
         assert.strictEqual(sessions.length, 1);
         assert.deepStrictEqual(sessions[0], TEST_CCLOUD_AUTH_SESSION);
       });
+
+      for (const { cachedSession, description } of [
+        { cachedSession: TEST_CCLOUD_AUTH_SESSION, description: "return the cached session" },
+        { cachedSession: null, description: "return no session" },
+      ]) {
+        it(`should ${description} and leave the sign-in state alone when the connection lookup times out`, async () => {
+          const stubbedSecretStorage: StubbedSecretStorage = getStubbedSecretStorage(sandbox);
+          stubbedSecretStorage.get.resolves("true");
+          const updateContextValueStub = sandbox.stub().resolves();
+          authProvider["updateContextValue"] = updateContextValueStub;
+          authProvider["_session"] = cachedSession;
+          getCCloudConnectionStub.rejects(
+            new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined),
+          );
+
+          const sessions = await authProvider.getSessions();
+
+          assert.deepStrictEqual(sessions, cachedSession ? [cachedSession] : []);
+          sinon.assert.notCalled(stubbedSecretStorage.delete);
+          sinon.assert.notCalled(handleSessionRemovedStub);
+          sinon.assert.notCalled(updateContextValueStub);
+          sinon.assert.notCalled(ccloudConnectedFireStub);
+        });
+      }
 
       it("should handle missing 'user' info when trying to convert an authenticated Connection to a VS Code AuthenticationSession", async () => {
         const badConnection = ConnectionFromJSON({
