@@ -474,7 +474,7 @@ describe("ResourceLoader::getTopicsForCluster()", () => {
     sinon.assert.calledOnce(fetchTopicsStub);
   });
 
-  it("Returns topics without schemas when getSubjects() times out, then retries on the next call", async () => {
+  it("Returns topics without schemas when getSubjects() times out, then caches them once it recovers", async () => {
     sandbox.stub(notifications, "showWarningNotificationWithButtons");
     fetchTopicsStub.resolves([
       createTestTopicData(TEST_LOCAL_KAFKA_CLUSTER.id, "topic1", ["READ", "WRITE"]),
@@ -488,6 +488,7 @@ describe("ResourceLoader::getTopicsForCluster()", () => {
 
     const duringTimeout = await loaderInstance.getTopicsForCluster(TEST_LOCAL_KAFKA_CLUSTER);
     const afterRecovery = await loaderInstance.getTopicsForCluster(TEST_LOCAL_KAFKA_CLUSTER);
+    await loaderInstance.getTopicsForCluster(TEST_LOCAL_KAFKA_CLUSTER);
 
     assert.deepStrictEqual(
       duringTimeout.map((topic) => topic.hasSchema),
@@ -497,6 +498,7 @@ describe("ResourceLoader::getTopicsForCluster()", () => {
       afterRecovery.map((topic) => topic.hasSchema),
       [true],
     );
+    sinon.assert.calledTwice(fetchTopicsStub);
   });
 
   it("Gracefully handles error from getSubjects()", async () => {

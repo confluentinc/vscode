@@ -252,7 +252,8 @@ export abstract class CachingResourceLoader<
    * Return the topics present in the Kafka cluster. Will also correlate with schemas
    * in the schema registry for the cluster, if any.
    *
-   * Caches the correlated w/schemas topics for the cluster in the resource manager.
+   * Caches the correlated w/schemas topics for the cluster in the resource manager, unless the
+   * subjects request timed out.
    */
   public async getTopicsForCluster(
     cluster: KCT,
