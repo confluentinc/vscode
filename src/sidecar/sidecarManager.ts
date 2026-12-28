@@ -19,10 +19,15 @@ import { WebsocketManager, WebsocketStateEvent } from "./websocketManager";
 
 import type { Tail } from "tail";
 import { observabilityContext } from "../context/observability";
-import { logError } from "../errors";
+import { isOrWrapsTimeout, logError } from "../errors";
 import { SecretStorageKeys } from "../storage/constants";
 import { getSecretStorage } from "../storage/utils";
-import { NoSidecarRunningError, SidecarFatalError, WrongAuthSecretError } from "./errors";
+import {
+  NoSidecarRunningError,
+  SidecarFatalError,
+  timedOutWaitingFor,
+  WrongAuthSecretError,
+} from "./errors";
 import {
   determineSidecarStartupFailureReason,
   disposeSidecarLogTail,
@@ -218,6 +223,10 @@ export class SidecarManager {
       version_result = await handle.getVersionResourceApi().gatewayV1VersionGet();
       logger.info(`Sidecar version: ${version_result.version}`);
     } catch (e) {
+      if (e instanceof Error && isOrWrapsTimeout(e)) {
+        // a slow answer doesn't mean the wrong version, and other windows may be using this sidecar
+        throw new Error(timedOutWaitingFor("the sidecar"), { cause: e });
+      }
       // Some devs may have sidecars running that don't have the version endpoint (Pinnipeds especially)
       logger.error(`Failed to get sidecar version: ${e}`);
       version_result = { version: "pre-history" };
