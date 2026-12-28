@@ -13,8 +13,8 @@ import { LOCAL_DOCKER_SOCKET_PATH } from "../extensionSettings/constants";
 import * as notifications from "../notifications";
 import * as quickpicks from "../quickpicks/localResources";
 import { SIDECAR_REQUEST_TIMEOUT_MS } from "../sidecar/constants";
-import { SidecarRequestTimeoutError } from "../sidecar/errors";
 import * as sentryClient from "../telemetry/sentryClient";
+import { RequestTimeoutError } from "../utils/timing";
 import { addDockerPath, orderWorkflows, runWorkflowWithProgress } from "./docker";
 
 describe("commands/docker.ts runWorkflowWithProgress()", () => {
@@ -136,7 +136,7 @@ describe("commands/docker.ts runWorkflowWithProgress()", () => {
   it("should name the sidecar, not its URL, and skip Sentry when a workflow times out", async () => {
     const captureStub = sandbox.stub(sentryClient, "sentryCaptureException");
     stubKafkaWorkflow.start.rejects(
-      new SidecarRequestTimeoutError(
+      new RequestTimeoutError(
         "Request to the sidecar (GET http://127.0.0.1:26636/gateway/v1/connections/local)",
         SIDECAR_REQUEST_TIMEOUT_MS,
         new Error("timeout"),
