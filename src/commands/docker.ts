@@ -11,9 +11,10 @@ import { Logger } from "../logging";
 import { ConnectionLabel } from "../models/resource";
 import { showErrorNotificationWithButtons } from "../notifications";
 import { localResourcesQuickPick } from "../quickpicks/localResources";
-import { SidecarRequestTimeoutError, timedOutWaitingFor } from "../sidecar/errors";
+import { timedOutWaitingFor } from "../sidecar/errors";
 import { UserEvent } from "../telemetry/events";
 import { sentryCaptureException } from "../telemetry/sentryClient";
+import { RequestTimeoutError } from "../utils/timing";
 
 const logger = new Logger("commands.docker");
 
@@ -160,7 +161,7 @@ export async function runWorkflowWithProgress(
               } catch {
                 errorMsg = error.response.statusText;
               }
-            } else if (error instanceof SidecarRequestTimeoutError) {
+            } else if (error instanceof RequestTimeoutError) {
               // its message is a diagnostic with the sidecar URL
               errorMsg = timedOutWaitingFor("the sidecar");
             } else {
