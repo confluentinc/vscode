@@ -1,10 +1,10 @@
 import { getSidecar } from "..";
 import type { Connection, ConnectionSpec, ConnectionsResourceApi } from "../../clients/sidecar";
-import { ConnectionSpecToJSON, ResponseError } from "../../clients/sidecar";
+import { ConnectionSpecToJSON, ConnectionType, ResponseError } from "../../clients/sidecar";
 import { isOrWrapsTimeout, logError } from "../../errors";
 import { Logger } from "../../logging";
 import type { ConnectionId } from "../../models/resource";
-import { CONNECTION_TEST_TIMEOUT_MS } from "../constants";
+import { CCLOUD_CONNECTION_UPDATE_TIMEOUT_MS, CONNECTION_TEST_TIMEOUT_MS } from "../constants";
 import { ConnectionStateWatcher } from "./watcher";
 
 const logger = new Logger("sidecar.connections");
@@ -67,7 +67,9 @@ export async function tryToUpdateConnection(spec: ConnectionSpec): Promise<Conne
   ConnectionStateWatcher.getInstance().purgeCachedConnectionState(spec.id! as ConnectionId);
 
   let connection: Connection;
-  const client: ConnectionsResourceApi = (await getSidecar()).getConnectionsResourceApi();
+  const client: ConnectionsResourceApi = (await getSidecar()).getConnectionsResourceApi(
+    spec.type === ConnectionType.Ccloud ? CCLOUD_CONNECTION_UPDATE_TIMEOUT_MS : undefined,
+  );
   try {
     connection = await client.gatewayV1ConnectionsIdPatch({
       id: spec.id!,
