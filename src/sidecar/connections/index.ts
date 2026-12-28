@@ -1,7 +1,7 @@
 import { getSidecar } from "..";
 import type { Connection, ConnectionSpec, ConnectionsResourceApi } from "../../clients/sidecar";
 import { ConnectionSpecToJSON, ResponseError } from "../../clients/sidecar";
-import { logError } from "../../errors";
+import { isOrWrapsTimeout, logError } from "../../errors";
 import { Logger } from "../../logging";
 import type { ConnectionId } from "../../models/resource";
 import { ConnectionStateWatcher } from "./watcher";
@@ -33,7 +33,10 @@ export async function tryToCreateConnection(
   }
 }
 
-/** Get the existing {@link Connection} (if it exists). */
+/**
+ * Get the existing {@link Connection}, or `null` if the sidecar doesn't return one.
+ * @throws if the lookup times out, since that says nothing about whether the connection exists.
+ */
 export async function tryToGetConnection(id: string): Promise<Connection | null> {
   let connection: Connection | null = null;
   const sidecarHandle = await getSidecar();
@@ -46,6 +49,9 @@ export async function tryToGetConnection(id: string): Promise<Connection | null>
     } else {
       // only log the non-404 errors, since we expect a 404 if the connection doesn't exist
       logError(error, "fetching connection", { extra: { connectionId: id } });
+      if (error instanceof Error && isOrWrapsTimeout(error)) {
+        throw error;
+      }
     }
   }
   return connection;

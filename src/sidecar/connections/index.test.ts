@@ -21,15 +21,17 @@ import {
 } from ".";
 import type { SidecarHandle } from "..";
 import { getSidecarStub } from "../../../tests/stubs/sidecar";
+import { SidecarRequestTimeoutError } from "../errors";
 
 describe("sidecar/connections/index.ts", () => {
   let sandbox: sinon.SinonSandbox;
+  let stubbedSidecar: sinon.SinonStubbedInstance<SidecarHandle>;
   let stubConnectionsResourceApi: sinon.SinonStubbedInstance<ConnectionsResourceApi>;
 
   beforeEach(() => {
     sandbox = sinon.createSandbox();
     // create the stubs for the sidecar + service client
-    const stubbedSidecar: sinon.SinonStubbedInstance<SidecarHandle> = getSidecarStub(sandbox);
+    stubbedSidecar = getSidecarStub(sandbox);
     stubConnectionsResourceApi = sandbox.createStubInstance(ConnectionsResourceApi);
     stubbedSidecar.getConnectionsResourceApi.returns(stubConnectionsResourceApi);
   });
@@ -49,6 +51,13 @@ describe("sidecar/connections/index.ts", () => {
       const connection = await tryToGetConnection(testConnection.id);
 
       assert.strictEqual(connection, null);
+    });
+
+    it(`${testConnection.spec.type}: tryToGetConnection() should throw a timeout instead of reporting no connection`, async () => {
+      const timeout = new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined);
+      stubConnectionsResourceApi.gatewayV1ConnectionsIdGet.rejects(timeout);
+
+      await assert.rejects(tryToGetConnection(testConnection.id), timeout);
     });
 
     it(`${testConnection.spec.type}: tryToGetConnection() should return a connection if it exists`, async () => {
