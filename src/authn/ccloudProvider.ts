@@ -9,7 +9,7 @@ import { getExtensionContext } from "../context/extension";
 import { observabilityContext } from "../context/observability";
 import { ContextValues, setContextValue } from "../context/values";
 import { ccloudAuthCallback, ccloudAuthSessionInvalidated, ccloudConnected } from "../emitters";
-import { ExtensionContextNotSetError, logError } from "../errors";
+import { ExtensionContextNotSetError, isOrWrapsTimeout, logError } from "../errors";
 import { loadPreferencesFromWorkspaceConfig } from "../extensionSettings/sidecarSync";
 import { getLaunchDarklyClient } from "../featureFlags/client";
 import { Logger } from "../logging";
@@ -270,11 +270,33 @@ export class ConfluentCloudAuthProvider
     const secretStorage: vscode.SecretStorage = getSecretStorage();
     // check with the sidecar to see if we have an existing CCloud connection, and also check in to
     // see what the (persistent, cross-workspace) secret store says about existence of a session
-    [connection, sessionSecret, authComplete] = await Promise.all([
-      getCCloudConnection(),
-      secretStorage.get(SecretStorageKeys.AUTH_SESSION_EXISTS),
-      secretStorage.get(SecretStorageKeys.AUTH_COMPLETED),
-    ]);
+    try {
+      [connection, sessionSecret, authComplete] = await Promise.all([
+        getCCloudConnection(),
+        secretStorage.get(SecretStorageKeys.AUTH_SESSION_EXISTS),
+        secretStorage.get(SecretStorageKeys.AUTH_COMPLETED),
+      ]);
+    } catch (error) {
+      if (!(error instanceof Error && isOrWrapsTimeout(error))) {
+        throw error;
+      }
+      // a slow sidecar doesn't mean the user signed out, so keep the current session unless another
+      // workspace's sign-out cleared these secrets; never change them here, since other workspaces
+      // act on them
+      [sessionSecret, authComplete] = await Promise.all([
+        secretStorage.get(SecretStorageKeys.AUTH_SESSION_EXISTS),
+        secretStorage.get(SecretStorageKeys.AUTH_COMPLETED),
+      ]);
+      // AUTH_COMPLETED is "false" after a failed sign-in
+      const signedIn = sessionSecret === "true" || authComplete === "true";
+      logger.warn("getSessions() connection lookup timed out", { signedIn });
+      if (!signedIn && this._session) {
+        await this.handleSessionRemoved();
+        ccloudConnected.fire(false);
+        return [];
+      }
+      return this._session ? [this._session] : [];
+    }
 
     if (
       connection &&

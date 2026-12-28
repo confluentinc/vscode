@@ -1,6 +1,7 @@
 import * as assert from "assert";
 import sinon from "sinon";
 import * as vscode from "vscode";
+import { eventually } from "../../tests/eventually";
 import { getSidecarStub } from "../../tests/stubs/sidecar";
 import {
   TEST_CCLOUD_ENVIRONMENT,
@@ -12,6 +13,7 @@ import {
   TEST_LOCAL_SCHEMA,
 } from "../../tests/unit/testResources";
 import { TEST_CCLOUD_FLINK_COMPUTE_POOL } from "../../tests/unit/testResources/flinkComputePool";
+import { createResponseError, proxyTimeoutBody } from "../../tests/unit/testUtils";
 import type { ProduceRecordRequest } from "../clients/kafkaRest";
 import { RecordsV3Api, ResponseError } from "../clients/kafkaRest";
 import { ConfluentCloudProduceRecordsResourceApi } from "../clients/sidecar";
@@ -29,6 +31,7 @@ import * as uriQuickpicks from "../quickpicks/uris";
 import * as schemaSubjectUtils from "../quickpicks/utils/schemaSubjects";
 import * as schemaUtils from "../quickpicks/utils/schemas";
 import type { SidecarHandle } from "../sidecar";
+import { CCloudReconnectTimeoutError, SidecarRequestTimeoutError } from "../sidecar/errors";
 import * as fileUtils from "../utils/file";
 import type { ExecutionResult } from "../utils/workerPool";
 import type { ProduceResult } from "./topics";
@@ -150,6 +153,70 @@ describe("commands/topics.ts produceMessageFromDocument() without schemas", func
     sinon.assert.calledOnce(showErrorMessageStub);
     const errorMsg = showErrorMessageStub.firstCall.args[0];
     assert.ok(errorMsg.startsWith("Failed to produce 1 message to topic"), errorMsg);
+  });
+
+  for (const { description, error, timeoutMessage } of [
+    {
+      description: "our own timeout",
+      error: new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined),
+      timeoutMessage: "Timed out waiting for the Kafka cluster",
+    },
+    {
+      description: "a 504 from the sidecar",
+      error: createResponseError(
+        504,
+        "Gateway Timeout",
+        JSON.stringify(proxyTimeoutBody("kafka.example.com didn't respond within 20s")),
+      ),
+      timeoutMessage: "kafka.example.com didn't respond within 20s",
+    },
+  ]) {
+    it(`should say the message may have been delivered when a produce ends in ${description}`, async function () {
+      clientStub.produceRecord.rejects(error);
+
+      await produceMessagesFromDocument(TEST_LOCAL_KAFKA_TOPIC);
+
+      sinon.assert.calledOnce(showErrorMessageStub);
+      assert.strictEqual(
+        showErrorMessageStub.firstCall.args[0],
+        `${timeoutMessage}. 1 message may still have been delivered to topic "${TEST_LOCAL_KAFKA_TOPIC.name}", so check the topic before producing it again.`,
+      );
+    });
+  }
+
+  it("should report a produce that never got sent as a failure when reconnecting times out", async function () {
+    clientStub.produceRecord.rejects(new CCloudReconnectTimeoutError("Sign in again."));
+
+    await produceMessagesFromDocument(TEST_LOCAL_KAFKA_TOPIC);
+
+    sinon.assert.calledOnce(showErrorMessageStub);
+    const errorMsg = showErrorMessageStub.firstCall.args[0];
+    assert.ok(errorMsg.startsWith("Failed to produce 1 message to topic"), errorMsg);
+  });
+
+  it("should report timed out and failed messages separately in a batch", async function () {
+    getEditorOrFileContents.resolves({
+      content: JSON.stringify([fakeMessage, fakeMessage, fakeMessage, fakeMessage]),
+    });
+    const timeout = new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined);
+    clientStub.produceRecord.onCall(0).resolves({ error_code: 200, timestamp: new Date() });
+    clientStub.produceRecord.onCall(1).rejects(timeout);
+    clientStub.produceRecord.onCall(2).rejects(timeout);
+    clientStub.produceRecord.onCall(3).rejects(new Error("oh no"));
+
+    await produceMessagesFromDocument(TEST_LOCAL_KAFKA_TOPIC);
+
+    // batches run in an un-awaited progress notification
+    await eventually(() => assert.strictEqual(showErrorMessageStub.callCount, 2));
+    const topicName = TEST_LOCAL_KAFKA_TOPIC.name;
+    sinon.assert.calledWith(
+      showErrorMessageStub,
+      `Failed to produce 1 of 4 messages to topic "${topicName}":\noh no`,
+    );
+    sinon.assert.calledWith(
+      showErrorMessageStub,
+      `Timed out waiting for the Kafka cluster. 2 of 4 messages may still have been delivered to topic "${topicName}", so check the topic before producing them again.`,
+    );
   });
 
   it("should pass `partition_id` and `timestamp` in the produce request if provided", async function () {
