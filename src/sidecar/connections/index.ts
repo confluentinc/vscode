@@ -4,6 +4,7 @@ import { ConnectionSpecToJSON, ResponseError } from "../../clients/sidecar";
 import { isOrWrapsTimeout, logError } from "../../errors";
 import { Logger } from "../../logging";
 import type { ConnectionId } from "../../models/resource";
+import { CONNECTION_TEST_TIMEOUT_MS } from "../constants";
 import { ConnectionStateWatcher } from "./watcher";
 
 const logger = new Logger("sidecar.connections");
@@ -14,7 +15,9 @@ export async function tryToCreateConnection(
   dryRun: boolean = false,
 ): Promise<Connection> {
   let connection: Connection;
-  const client: ConnectionsResourceApi = (await getSidecar()).getConnectionsResourceApi();
+  const client: ConnectionsResourceApi = (await getSidecar()).getConnectionsResourceApi(
+    dryRun ? CONNECTION_TEST_TIMEOUT_MS : undefined,
+  );
   try {
     connection = await client.gatewayV1ConnectionsPost({
       dry_run: dryRun,
