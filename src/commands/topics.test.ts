@@ -31,8 +31,9 @@ import * as uriQuickpicks from "../quickpicks/uris";
 import * as schemaSubjectUtils from "../quickpicks/utils/schemaSubjects";
 import * as schemaUtils from "../quickpicks/utils/schemas";
 import type { SidecarHandle } from "../sidecar";
-import { CCloudReconnectTimeoutError, SidecarRequestTimeoutError } from "../sidecar/errors";
+import { CCloudReconnectTimeoutError } from "../sidecar/errors";
 import * as fileUtils from "../utils/file";
+import { RequestTimeoutError } from "../utils/timing";
 import type { ExecutionResult } from "../utils/workerPool";
 import type { ProduceResult } from "./topics";
 import {
@@ -158,7 +159,7 @@ describe("commands/topics.ts produceMessageFromDocument() without schemas", func
   for (const { description, error, timeoutMessage } of [
     {
       description: "our own timeout",
-      error: new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined),
+      error: new RequestTimeoutError("Request to the sidecar", 30_000, undefined),
       timeoutMessage: "Timed out waiting for the Kafka cluster",
     },
     {
@@ -198,7 +199,7 @@ describe("commands/topics.ts produceMessageFromDocument() without schemas", func
     getEditorOrFileContents.resolves({
       content: JSON.stringify([fakeMessage, fakeMessage, fakeMessage, fakeMessage]),
     });
-    const timeout = new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined);
+    const timeout = new RequestTimeoutError("Request to the sidecar", 30_000, undefined);
     clientStub.produceRecord.onCall(0).resolves({ error_code: 200, timestamp: new Date() });
     clientStub.produceRecord.onCall(1).rejects(timeout);
     clientStub.produceRecord.onCall(2).rejects(timeout);

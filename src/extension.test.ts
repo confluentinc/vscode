@@ -12,8 +12,8 @@ import { DirectConnectionManager } from "./directConnectManager";
 import { ExtensionContextNotSetError } from "./errors";
 import { getRefreshableViewProviders, rehydrateConnections } from "./extension";
 import * as localConnections from "./sidecar/connections/local";
-import { SidecarRequestTimeoutError } from "./sidecar/errors";
 import { ResourceManager } from "./storage/resourceManager";
+import { RequestTimeoutError } from "./utils/timing";
 
 describe("Base Extension Test", () => {
   it("should activate the extension", async () => {
@@ -95,7 +95,7 @@ describe("rehydrateConnections()", () => {
     sandbox.stub(DirectConnectionManager.getInstance(), "rehydrateConnections").resolves();
     sandbox
       .stub(localConnections, "getLocalConnection")
-      .rejects(new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined));
+      .rejects(new RequestTimeoutError("Request to the sidecar", 30_000, undefined));
 
     await assert.doesNotReject(rehydrateConnections());
   });

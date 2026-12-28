@@ -11,11 +11,11 @@ import { ResponseError as SidecarResponseError } from "./clients/sidecar";
 import { Logger } from "./logging";
 import {
   CCloudReconnectTimeoutError,
-  SidecarRequestTimeoutError,
   sidecarTimeoutMessage,
   timedOutWaitingFor,
 } from "./sidecar/errors";
 import { sentryCaptureException } from "./telemetry/sentryClient";
+import { RequestTimeoutError } from "./utils/timing";
 
 const logger = new Logger("errors");
 
@@ -142,7 +142,7 @@ export function isOrWrapsTimeout(error: Error): boolean {
   while (current) {
     // a 504 means a gateway or proxy gave up waiting upstream, which is just as expected
     if (
-      current instanceof SidecarRequestTimeoutError ||
+      current instanceof RequestTimeoutError ||
       current instanceof CCloudReconnectTimeoutError ||
       isResponseErrorWithStatus(current, 504)
     ) {
@@ -168,7 +168,7 @@ export async function requestTimeoutMessage(
     const body = await extractResponseBody(error).catch(() => undefined);
     return sidecarTimeoutMessage(error.response.status, body, target);
   }
-  if (error instanceof SidecarRequestTimeoutError) {
+  if (error instanceof RequestTimeoutError) {
     return timedOutWaitingFor(target);
   }
   return undefined;
