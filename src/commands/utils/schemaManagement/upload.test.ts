@@ -10,6 +10,11 @@ import {
 } from "../../../../tests/stubs/resourceLoaders";
 import { getSidecarStub } from "../../../../tests/stubs/sidecar";
 import {
+  createUnreadableResponseError,
+  proxyTimeoutBody,
+  ResponseErrorSource,
+} from "../../../../tests/unit/testUtils";
+import {
   TEST_CCLOUD_KAFKA_TOPIC,
   TEST_CCLOUD_SCHEMA,
   TEST_CCLOUD_SCHEMA_REGISTRY,
@@ -41,6 +46,8 @@ import { KafkaTopic } from "../../../models/topic";
 import * as notifications from "../../../notifications";
 import * as quickPicksSchemas from "../../../quickpicks/schemas";
 import type { SidecarHandle } from "../../../sidecar";
+import { SIDECAR_REQUEST_TIMEOUT_MS } from "../../../sidecar/constants";
+import { SidecarRequestTimeoutError } from "../../../sidecar/errors";
 import * as sentryClient from "../../../telemetry/sentryClient";
 import { getSchemasViewProvider } from "../../../viewProviders/schemas";
 import {
@@ -703,8 +710,7 @@ describe("commands/utils/schemaManagement/upload.ts", function () {
     });
 
     it("should return undefined when subject doesn't exist (404 error)", async function () {
-      const error = new Error("Subject not found");
-      (error as any).status = 404;
+      const error = new ResponseError(new Response("Subject not found", { status: 404 }));
       mockSchemaSubjectsApi.listVersions.rejects(error);
 
       const result = await getHighestRegisteredVersion(
@@ -723,6 +729,54 @@ describe("commands/utils/schemaManagement/upload.ts", function () {
       await assert.rejects(
         async () => await getHighestRegisteredVersion(mockSchemaSubjectsApi, "test-subject"),
         (error) => error instanceof ResponseError && error.response.status === 500,
+      );
+    });
+
+    it("should fail on a timeout, naming Schema Registry, instead of treating the subject as new", async function () {
+      const timeout = new SidecarRequestTimeoutError(
+        "GET /subjects",
+        SIDECAR_REQUEST_TIMEOUT_MS,
+        undefined,
+      );
+      mockSchemaSubjectsApi.listVersions.rejects(timeout);
+
+      await assert.rejects(
+        getHighestRegisteredVersion(mockSchemaSubjectsApi, "test-subject"),
+        (error) =>
+          error instanceof Error &&
+          error.message === "Timed out waiting for Schema Registry" &&
+          error.cause === timeout,
+      );
+    });
+
+    it("should keep a sidecar 504 as the cause when its body can't be read", async function () {
+      const unreadable = createUnreadableResponseError(
+        504,
+        "",
+        ResponseErrorSource.SchemaRegistryRest,
+      );
+      mockSchemaSubjectsApi.listVersions.rejects(unreadable);
+
+      await assert.rejects(
+        getHighestRegisteredVersion(mockSchemaSubjectsApi, "test-subject"),
+        (error) =>
+          error instanceof Error &&
+          error.message === "Timed out waiting for Schema Registry" &&
+          error.cause === unreadable,
+      );
+    });
+
+    it("should fail on a sidecar 504, naming the host that didn't respond", async function () {
+      const title = "Schema Registry didn't respond within 20s";
+      const proxyTimeout = new ResponseError(
+        new Response(JSON.stringify(proxyTimeoutBody(title)), { status: 504 }),
+      );
+      mockSchemaSubjectsApi.listVersions.rejects(proxyTimeout);
+
+      await assert.rejects(
+        getHighestRegisteredVersion(mockSchemaSubjectsApi, "test-subject"),
+        (error) =>
+          error instanceof Error && error.message === title && error.cause === proxyTimeout,
       );
     });
   });
@@ -802,6 +856,78 @@ describe("commands/utils/schemaManagement/upload.ts", function () {
       );
     });
 
+    it("should say the upload timed out for a sidecar proxy timeout", async function () {
+      const title = "Schema Registry didn't respond within 20s";
+      stubbedSubjectsV1Api.register.rejects(
+        new ResponseError(new Response(JSON.stringify(proxyTimeoutBody(title)), { status: 504 })),
+      );
+
+      await assert.rejects(
+        registerSchema(stubbedSubjectsV1Api, "test-subject", SchemaType.Avro, "{}", true),
+        ResponseError,
+      );
+
+      sinon.assert.calledOnceWithExactly(showErrorStub, `Error uploading schema: ${title}`);
+    });
+
+    const unreadableBodyCases: [number, string][] = [
+      [504, "Error uploading schema: Timed out waiting for Schema Registry"],
+      [409, "Error 409 uploading schema: status text"],
+      [422, "Error 422 uploading schema: status text"],
+    ];
+    for (const [status, expectedMessage] of unreadableBodyCases) {
+      it(`should still explain a ${status} whose body can't be read`, async function () {
+        const unreadable = createUnreadableResponseError(
+          status,
+          "status text",
+          ResponseErrorSource.SchemaRegistryRest,
+        );
+        stubbedSubjectsV1Api.register.rejects(unreadable);
+
+        await assert.rejects(
+          registerSchema(stubbedSubjectsV1Api, "test-subject", SchemaType.Avro, "{}", true),
+          (err) => err === unreadable,
+        );
+
+        sinon.assert.calledOnceWithExactly(showErrorStub, expectedMessage);
+      });
+    }
+
+    it("should name Schema Registry, not the sidecar URL, for a client-side timeout", async function () {
+      stubbedSubjectsV1Api.register.rejects(
+        new SidecarRequestTimeoutError(
+          "Request to the sidecar (POST http://127.0.0.1:26636/subjects/s/versions)",
+          SIDECAR_REQUEST_TIMEOUT_MS,
+          new Error("timeout"),
+        ),
+      );
+
+      await assert.rejects(
+        registerSchema(stubbedSubjectsV1Api, "test-subject", SchemaType.Avro, "{}", true),
+        SidecarRequestTimeoutError,
+      );
+
+      sinon.assert.calledOnceWithExactly(
+        showErrorStub,
+        "Error uploading schema: Timed out waiting for Schema Registry",
+      );
+    });
+
+    it("should fall back to the HTTP status text for a non-JSON error body", async function () {
+      stubbedSubjectsV1Api.register.rejects(
+        new ResponseError(
+          new Response("<html>Bad Gateway</html>", { status: 502, statusText: "Bad Gateway" }),
+        ),
+      );
+
+      await assert.rejects(
+        registerSchema(stubbedSubjectsV1Api, "test-subject", SchemaType.Avro, "{}", true),
+        ResponseError,
+      );
+
+      sinon.assert.calledOnceWithExactly(showErrorStub, "Error 502 uploading schema: Bad Gateway");
+    });
+
     it("should show an error notification for non-ResponseErrors", async function () {
       const errorMessage = "unexpected error";
       const error = new Error(errorMessage);
@@ -820,6 +946,8 @@ describe("commands/utils/schemaManagement/upload.ts", function () {
 
     const errorResponseCases: [number, string, RegExp][] = [
       [409, '{"message": "test"}', /Conflict with prior schema version/],
+      // no message to parse, so just give the status
+      [409, "<html>Conflict</html>", /Error 409 uploading schema: unexpected response/],
       [415, '{"message": "test"}', /Unsupported Media Type/],
       [422, '{"message": "test", "error_code": 42201}', /Invalid schema/],
       // uncommon 422 case where error_code isn't present, just pass it through

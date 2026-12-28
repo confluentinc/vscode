@@ -21,15 +21,18 @@ import {
 } from ".";
 import type { SidecarHandle } from "..";
 import { getSidecarStub } from "../../../tests/stubs/sidecar";
+import { CCLOUD_CONNECTION_UPDATE_TIMEOUT_MS, CONNECTION_TEST_TIMEOUT_MS } from "../constants";
+import { SidecarRequestTimeoutError } from "../errors";
 
 describe("sidecar/connections/index.ts", () => {
   let sandbox: sinon.SinonSandbox;
+  let stubbedSidecar: sinon.SinonStubbedInstance<SidecarHandle>;
   let stubConnectionsResourceApi: sinon.SinonStubbedInstance<ConnectionsResourceApi>;
 
   beforeEach(() => {
     sandbox = sinon.createSandbox();
     // create the stubs for the sidecar + service client
-    const stubbedSidecar: sinon.SinonStubbedInstance<SidecarHandle> = getSidecarStub(sandbox);
+    stubbedSidecar = getSidecarStub(sandbox);
     stubConnectionsResourceApi = sandbox.createStubInstance(ConnectionsResourceApi);
     stubbedSidecar.getConnectionsResourceApi.returns(stubConnectionsResourceApi);
   });
@@ -49,6 +52,13 @@ describe("sidecar/connections/index.ts", () => {
       const connection = await tryToGetConnection(testConnection.id);
 
       assert.strictEqual(connection, null);
+    });
+
+    it(`${testConnection.spec.type}: tryToGetConnection() should throw a timeout instead of reporting no connection`, async () => {
+      const timeout = new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined);
+      stubConnectionsResourceApi.gatewayV1ConnectionsIdGet.rejects(timeout);
+
+      await assert.rejects(tryToGetConnection(testConnection.id), timeout);
     });
 
     it(`${testConnection.spec.type}: tryToGetConnection() should return a connection if it exists`, async () => {
@@ -94,4 +104,32 @@ describe("sidecar/connections/index.ts", () => {
       await assert.doesNotReject(promise);
     });
   }
+
+  for (const [connection, expectedTimeoutMs] of [
+    [TEST_CCLOUD_CONNECTION, CCLOUD_CONNECTION_UPDATE_TIMEOUT_MS],
+    [TEST_LOCAL_CONNECTION, undefined],
+    [TEST_DIRECT_CONNECTION, undefined],
+  ] as const) {
+    it(`${connection.spec.type}: tryToUpdateConnection() should use the ${expectedTimeoutMs ? "longer CCloud update" : "default"} timeout`, async () => {
+      stubConnectionsResourceApi.gatewayV1ConnectionsIdPatch.resolves(connection);
+
+      await tryToUpdateConnection(connection.spec);
+
+      sinon.assert.calledOnceWithExactly(
+        stubbedSidecar.getConnectionsResourceApi,
+        expectedTimeoutMs,
+      );
+    });
+  }
+
+  it("tryToCreateConnection() should give a dry run the longer connection test timeout", async () => {
+    stubConnectionsResourceApi.gatewayV1ConnectionsPost.resolves(TEST_DIRECT_CONNECTION);
+
+    await tryToCreateConnection(TEST_DIRECT_CONNECTION.spec, true);
+
+    sinon.assert.calledOnceWithExactly(
+      stubbedSidecar.getConnectionsResourceApi,
+      CONNECTION_TEST_TIMEOUT_MS,
+    );
+  });
 });

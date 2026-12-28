@@ -3,7 +3,7 @@ import type {
   DeleteSubjectRequest,
 } from "../clients/schemaRegistryRest";
 import { ConnectionType } from "../clients/sidecar";
-import { isResponseError, logError } from "../errors";
+import { isOrWrapsTimeout, isResponseError, logError } from "../errors";
 import { Logger } from "../logging";
 import type { Environment } from "../models/environment";
 import type { KafkaCluster } from "../models/kafkaCluster";
@@ -159,20 +159,27 @@ export abstract class ResourceLoader extends DisposableCollection implements IRe
   // Subjects and schemas methods.
   /**
    * Get the subjects from the schema registry for the given environment or schema registry.
-   * If any route errors are encountered, a UI element is raised, and empty array is returned.
+   * If any route errors or timeouts are encountered, a UI element is raised instead of throwing.
    * @param environmentId The environment to get the schema registry's subjects from.
    * @param forceDeepRefresh If true, will ignore any cached subjects and fetch anew.
-   * @returns An array of subjects in the schema registry, or empty array if there was a route error. Throws
-   *          any other errors.
+   * @returns An array of subjects in the schema registry, empty array if there was a route error, or
+   *          `undefined` (subjects unknown, so don't cache) if it timed out. Throws any other errors.
    * */
   public async checkedGetSubjects(
     registryOrEnvironmentId: SchemaRegistry | EnvironmentId,
     forceRefresh: boolean = false,
-  ): Promise<Subject[]> {
+  ): Promise<Subject[] | undefined> {
     try {
       return await this.getSubjects(registryOrEnvironmentId, forceRefresh);
     } catch (error) {
-      if (isResponseError(error)) {
+      // check for a timeout first, since a 504 is also a response error
+      if (error instanceof Error && isOrWrapsTimeout(error)) {
+        void showWarningNotificationWithButtons(
+          "Timed out fetching schema registry subjects, continuing on without schemas.",
+        );
+
+        return undefined;
+      } else if (isResponseError(error)) {
         void showWarningNotificationWithButtons(
           "Route error fetching schema registry subjects, continuing on without schemas.",
         );
