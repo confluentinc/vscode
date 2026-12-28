@@ -9,7 +9,12 @@ import { ResponseError as ScaffoldingServiceResponseError } from "./clients/scaf
 import { ResponseError as SchemaRegistryResponseError } from "./clients/schemaRegistryRest";
 import { ResponseError as SidecarResponseError } from "./clients/sidecar";
 import { Logger } from "./logging";
-import { CCloudReconnectTimeoutError, SidecarRequestTimeoutError } from "./sidecar/errors";
+import {
+  CCloudReconnectTimeoutError,
+  SidecarRequestTimeoutError,
+  sidecarTimeoutMessage,
+  timedOutWaitingFor,
+} from "./sidecar/errors";
 import { sentryCaptureException } from "./telemetry/sentryClient";
 
 const logger = new Logger("errors");
@@ -146,6 +151,27 @@ export function isOrWrapsTimeout(error: Error): boolean {
     current = hasErrorCause(current) ? current.cause : undefined;
   }
   return false;
+}
+
+/**
+ * A readable message when a request that was sent got no answer in time, either at the sidecar (its
+ * 504 names the host) or at our own client timeout, or `undefined` for any other failure. After one
+ * of these, a request that isn't idempotent may still have taken effect.
+ * @param target What to name when the error doesn't say what timed out.
+ */
+export async function requestTimeoutMessage(
+  error: unknown,
+  target: string,
+): Promise<string | undefined> {
+  if (isResponseError(error)) {
+    // an unreadable body still gets the fallback message for a 504
+    const body = await extractResponseBody(error).catch(() => undefined);
+    return sidecarTimeoutMessage(error.response.status, body, target);
+  }
+  if (error instanceof SidecarRequestTimeoutError) {
+    return timedOutWaitingFor(target);
+  }
+  return undefined;
 }
 
 /** Error class wrapper with a custom name and message, used for Sentry tracking. */
