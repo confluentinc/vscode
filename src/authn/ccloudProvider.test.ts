@@ -117,6 +117,16 @@ describe("authn/ccloudProvider.ts", () => {
         sinon.assert.calledOnce(browserAuthFlowStub);
       });
 
+      it("should reject without creating a connection when the connection lookup times out", async () => {
+        const timeout = new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined);
+        getCCloudConnectionStub.rejects(timeout);
+
+        await assert.rejects(authProvider.createSession(), timeout);
+
+        sinon.assert.notCalled(createCCloudConnectionStub);
+        sinon.assert.notCalled(browserAuthFlowStub);
+      });
+
       it("should reuse an existing CCloud connection", async () => {
         getCCloudConnectionStub.resolves(TEST_CCLOUD_CONNECTION);
         // authentication completes successfully
@@ -369,6 +379,19 @@ describe("authn/ccloudProvider.ts", () => {
         });
       }
 
+      it("should return no session when the connection lookup times out after another window signed out", async () => {
+        const stubbedSecretStorage: StubbedSecretStorage = getStubbedSecretStorage(sandbox);
+        stubbedSecretStorage.get.resolves(undefined);
+        authProvider["_session"] = TEST_CCLOUD_AUTH_SESSION;
+        getCCloudConnectionStub.rejects(
+          new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined),
+        );
+
+        const sessions = await authProvider.getSessions();
+
+        assert.deepStrictEqual(sessions, []);
+      });
+
       it("should handle missing 'user' info when trying to convert an authenticated Connection to a VS Code AuthenticationSession", async () => {
         const badConnection = ConnectionFromJSON({
           ...TEST_AUTHENTICATED_CCLOUD_CONNECTION,
@@ -446,6 +469,18 @@ describe("authn/ccloudProvider.ts", () => {
           SecretStorageKeys.CCLOUD_STATE,
         );
         sinon.assert.calledOnceWithExactly(handleSessionRemovedStub, true);
+      });
+
+      it("should reject and stay signed in when the connection lookup times out", async () => {
+        const handleSessionRemovedStub = sandbox.stub().resolves();
+        authProvider["handleSessionRemoved"] = handleSessionRemovedStub;
+        const timeout = new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined);
+        getCCloudConnectionStub.rejects(timeout);
+
+        await assert.rejects(authProvider.removeSession("sessionId"), timeout);
+
+        sinon.assert.notCalled(deleteCCloudConnectionStub);
+        sinon.assert.notCalled(handleSessionRemovedStub);
       });
 
       it("should only update the provider's internal state when no connection exists", async () => {
