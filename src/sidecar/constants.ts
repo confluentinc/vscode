@@ -52,6 +52,11 @@ export const FLINK_GATEWAY_TIMEOUT_MS = 70_000;
  * close that client) and then Schema Registry (up to 15s) before it answers.
  */
 export const CONNECTION_TEST_TIMEOUT_MS = 90_000;
+/**
+ * For updating the CCloud connection, such as switching organizations. The sidecar refreshes its
+ * CCloud tokens before it answers, which it may give up to 90s.
+ */
+export const CCLOUD_CONNECTION_UPDATE_TIMEOUT_MS = 100_000;
 /** Above the sidecar's 60s CCloud consume hold, plus its follow-up schema fetches. */
 export const CONSUME_TIMEOUT_MS = 120_000;
 /** The sidecar may run two 40s-capped fetches in a row to answer one query, so up to 80s. */

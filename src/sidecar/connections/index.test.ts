@@ -21,7 +21,7 @@ import {
 } from ".";
 import type { SidecarHandle } from "..";
 import { getSidecarStub } from "../../../tests/stubs/sidecar";
-import { CONNECTION_TEST_TIMEOUT_MS } from "../constants";
+import { CCLOUD_CONNECTION_UPDATE_TIMEOUT_MS, CONNECTION_TEST_TIMEOUT_MS } from "../constants";
 import { SidecarRequestTimeoutError } from "../errors";
 
 describe("sidecar/connections/index.ts", () => {
@@ -102,6 +102,23 @@ describe("sidecar/connections/index.ts", () => {
       const promise = tryToDeleteConnection(testConnection.id);
 
       await assert.doesNotReject(promise);
+    });
+  }
+
+  for (const [connection, expectedTimeoutMs] of [
+    [TEST_CCLOUD_CONNECTION, CCLOUD_CONNECTION_UPDATE_TIMEOUT_MS],
+    [TEST_LOCAL_CONNECTION, undefined],
+    [TEST_DIRECT_CONNECTION, undefined],
+  ] as const) {
+    it(`${connection.spec.type}: tryToUpdateConnection() should use the ${expectedTimeoutMs ? "longer CCloud update" : "default"} timeout`, async () => {
+      stubConnectionsResourceApi.gatewayV1ConnectionsIdPatch.resolves(connection);
+
+      await tryToUpdateConnection(connection.spec);
+
+      sinon.assert.calledOnceWithExactly(
+        stubbedSidecar.getConnectionsResourceApi,
+        expectedTimeoutMs,
+      );
     });
   }
 
