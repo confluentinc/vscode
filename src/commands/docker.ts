@@ -6,10 +6,12 @@ import { isDockerAvailable } from "../docker/configs";
 import { LocalResourceKind } from "../docker/constants";
 import { LocalResourceWorkflow } from "../docker/workflows/base";
 import { LOCAL_DOCKER_SOCKET_PATH } from "../extensionSettings/constants";
+import { isOrWrapsTimeout } from "../errors";
 import { Logger } from "../logging";
 import { ConnectionLabel } from "../models/resource";
 import { showErrorNotificationWithButtons } from "../notifications";
 import { localResourcesQuickPick } from "../quickpicks/localResources";
+import { SidecarRequestTimeoutError, timedOutWaitingFor } from "../sidecar/errors";
 import { UserEvent } from "../telemetry/events";
 import { sentryCaptureException } from "../telemetry/sentryClient";
 
@@ -138,15 +140,18 @@ export async function runWorkflowWithProgress(
               status: "workflow failed",
               start,
             });
-            sentryCaptureException(error, {
-              captureContext: {
-                tags: {
-                  dockerImage: workflow.imageRepoTag,
-                  extensionUserFlow: "Local Resource Management",
-                  localResourceKind: workflow.resourceKind,
+            // timeouts are expected during network trouble, so they'd only add noise to Sentry
+            if (!isOrWrapsTimeout(error)) {
+              sentryCaptureException(error, {
+                captureContext: {
+                  tags: {
+                    dockerImage: workflow.imageRepoTag,
+                    extensionUserFlow: "Local Resource Management",
+                    localResourceKind: workflow.resourceKind,
+                  },
                 },
-              },
-            });
+              });
+            }
             let errorMsg: string = "";
             if (error instanceof ResponseError) {
               try {
@@ -155,6 +160,9 @@ export async function runWorkflowWithProgress(
               } catch {
                 errorMsg = error.response.statusText;
               }
+            } else if (error instanceof SidecarRequestTimeoutError) {
+              // its message is a diagnostic with the sidecar URL
+              errorMsg = timedOutWaitingFor("the sidecar");
             } else {
               errorMsg = error.message;
             }

@@ -12,6 +12,9 @@ import { MedusaWorkflow } from "../docker/workflows/medusa";
 import { LOCAL_DOCKER_SOCKET_PATH } from "../extensionSettings/constants";
 import * as notifications from "../notifications";
 import * as quickpicks from "../quickpicks/localResources";
+import { SIDECAR_REQUEST_TIMEOUT_MS } from "../sidecar/constants";
+import { SidecarRequestTimeoutError } from "../sidecar/errors";
+import * as sentryClient from "../telemetry/sentryClient";
 import { addDockerPath, orderWorkflows, runWorkflowWithProgress } from "./docker";
 
 describe("commands/docker.ts runWorkflowWithProgress()", () => {
@@ -131,6 +134,36 @@ describe("commands/docker.ts runWorkflowWithProgress()", () => {
   });
 
   // once multi-select quickpick is added, update these in follow-on branch.
+  it("should name the sidecar, not its URL, and skip Sentry when a workflow times out", async () => {
+    const captureStub = sandbox.stub(sentryClient, "sentryCaptureException");
+    stubKafkaWorkflow.start.rejects(
+      new SidecarRequestTimeoutError(
+        "Request to the sidecar (GET http://127.0.0.1:26636/gateway/v1/connections/local)",
+        SIDECAR_REQUEST_TIMEOUT_MS,
+        new Error("timeout"),
+      ),
+    );
+
+    await runWorkflowWithProgress();
+
+    sinon.assert.calledOnce(showErrorNotificationStub);
+    assert.match(
+      showErrorNotificationStub.firstCall.args[0],
+      /^Error starting .*: Timed out waiting for the sidecar$/,
+    );
+    sinon.assert.notCalled(captureStub);
+  });
+
+  it("should still send other workflow errors to Sentry", async () => {
+    const captureStub = sandbox.stub(sentryClient, "sentryCaptureException");
+    const error = new Error("uh oh");
+    stubKafkaWorkflow.start.rejects(error);
+
+    await runWorkflowWithProgress();
+
+    sinon.assert.calledOnceWithMatch(captureStub, error);
+  });
+
   it("should call the Kafka workflow's .start() method when start=true", async () => {
     await runWorkflowWithProgress();
 
