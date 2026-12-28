@@ -17,7 +17,11 @@ import {
   TEST_LOCAL_SCHEMA_REGISTRY,
   TEST_LOCAL_SUBJECT_WITH_SCHEMAS,
 } from "../../tests/unit/testResources";
-import { createTestSubject, createTestTopicData } from "../../tests/unit/testUtils";
+import {
+  createResponseError,
+  createTestSubject,
+  createTestTopicData,
+} from "../../tests/unit/testUtils";
 import type { ConsumerData, ConsumerGroupData, TopicData } from "../clients/kafkaRest";
 import { SubjectsV1Api } from "../clients/schemaRegistryRest";
 import { CCLOUD_CONNECTION_ID, LOCAL_CONNECTION_ID } from "../constants";
@@ -242,23 +246,29 @@ describe("ResourceLoader::checkedGetSubjects()", () => {
     );
   });
 
-  it("Returns empty array and opens notification when the request times out", async () => {
-    const showWarningNotificationWithButtonsStub = sandbox.stub(
-      notifications,
-      "showWarningNotificationWithButtons",
-    );
-    getSubjectsStub.rejects(
+  for (const [label, timeout] of [
+    [
+      "the request times out",
       new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined),
-    );
+    ],
+    ["the sidecar answers with a 504", createResponseError(504, "Gateway Timeout", "{}")],
+  ] as const) {
+    it(`Returns undefined and opens notification when ${label}`, async () => {
+      const showWarningNotificationWithButtonsStub = sandbox.stub(
+        notifications,
+        "showWarningNotificationWithButtons",
+      );
+      getSubjectsStub.rejects(timeout);
 
-    const result = await loaderInstance.checkedGetSubjects(TEST_LOCAL_SCHEMA_REGISTRY);
+      const result = await loaderInstance.checkedGetSubjects(TEST_LOCAL_SCHEMA_REGISTRY);
 
-    assert.deepStrictEqual(result, []);
-    sinon.assert.calledOnceWithExactly(
-      showWarningNotificationWithButtonsStub,
-      "Timed out fetching schema registry subjects, continuing on without schemas.",
-    );
-  });
+      assert.strictEqual(result, undefined);
+      sinon.assert.calledOnceWithExactly(
+        showWarningNotificationWithButtonsStub,
+        "Timed out fetching schema registry subjects, continuing on without schemas.",
+      );
+    });
+  }
 
   it("Non-response error is thrown", async () => {
     const isResponseErrorStub = sandbox.stub(errors, "isResponseError").returns(false);
@@ -462,6 +472,31 @@ describe("ResourceLoader::getTopicsForCluster()", () => {
 
     sinon.assert.calledOnce(getSubjectsStub);
     sinon.assert.calledOnce(fetchTopicsStub);
+  });
+
+  it("Returns topics without schemas when getSubjects() times out, then retries on the next call", async () => {
+    sandbox.stub(notifications, "showWarningNotificationWithButtons");
+    fetchTopicsStub.resolves([
+      createTestTopicData(TEST_LOCAL_KAFKA_CLUSTER.id, "topic1", ["READ", "WRITE"]),
+    ]);
+    getSubjectsStub
+      .onFirstCall()
+      .rejects(new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined));
+    getSubjectsStub
+      .onSecondCall()
+      .resolves([createTestSubject(TEST_LOCAL_SCHEMA_REGISTRY, "topic1-value")]);
+
+    const duringTimeout = await loaderInstance.getTopicsForCluster(TEST_LOCAL_KAFKA_CLUSTER);
+    const afterRecovery = await loaderInstance.getTopicsForCluster(TEST_LOCAL_KAFKA_CLUSTER);
+
+    assert.deepStrictEqual(
+      duringTimeout.map((topic) => topic.hasSchema),
+      [false],
+    );
+    assert.deepStrictEqual(
+      afterRecovery.map((topic) => topic.hasSchema),
+      [true],
+    );
   });
 
   it("Gracefully handles error from getSubjects()", async () => {

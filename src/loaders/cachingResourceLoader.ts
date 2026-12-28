@@ -277,15 +277,17 @@ export abstract class CachingResourceLoader<
     // Do a deep fetch and schema subject correlation.
 
     // Deep fetch the topics and schema registry subject names concurrently.
-    const [subjects, responseTopics]: [Subject[], TopicData[]] = await Promise.all([
+    const [subjects, responseTopics]: [Subject[] | undefined, TopicData[]] = await Promise.all([
       this.checkedGetSubjects(cluster.environmentId, forceDeepRefresh),
       fetchTopics(cluster),
     ]);
 
-    const topics = correlateTopicsWithSchemaSubjects(cluster, responseTopics, subjects);
+    const topics = correlateTopicsWithSchemaSubjects(cluster, responseTopics, subjects ?? []);
 
-    // Cache the correlated topics for this cluster.
-    await resourceManager.setTopicsForCluster(cluster, topics);
+    if (subjects) {
+      // Cache the correlated topics for this cluster.
+      await resourceManager.setTopicsForCluster(cluster, topics);
+    }
 
     return topics;
   }
