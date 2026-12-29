@@ -369,6 +369,32 @@ describe("loaderUtils.ts", () => {
         );
       });
 
+      it("fetchTopics should give the HTTP status for any other error with an empty body", async () => {
+        const emptyBody = createResponseError(503, "Service Unavailable", "");
+        mockClient.listKafkaTopics.rejects(emptyBody);
+
+        await assert.rejects(
+          loaderUtils.fetchTopics(TEST_CCLOUD_KAFKA_CLUSTER),
+          (err) =>
+            err instanceof loaderUtils.TopicFetchError &&
+            err.message === "HTTP 503" &&
+            err.cause === emptyBody,
+        );
+      });
+
+      it("fetchTopics should keep the body in the message for any other error that has one", async () => {
+        const body = { error_code: 40301, message: "Not authorized" };
+        mockClient.listKafkaTopics.rejects(
+          createResponseError(403, "Forbidden", JSON.stringify(body)),
+        );
+
+        await assert.rejects(
+          loaderUtils.fetchTopics(TEST_CCLOUD_KAFKA_CLUSTER),
+          (err) =>
+            err instanceof loaderUtils.TopicFetchError && err.message === JSON.stringify(body),
+        );
+      });
+
       it("fetchTopics should name the Kafka cluster, not the sidecar URL, for a client-side timeout", async () => {
         const timeout = new SidecarRequestTimeoutError(
           "Request to the sidecar (GET http://127.0.0.1:26636/kafka/v3/clusters/c/topics)",
