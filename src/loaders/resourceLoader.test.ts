@@ -32,9 +32,9 @@ import type { Subject } from "../models/schema";
 import { Schema } from "../models/schema";
 import * as notifications from "../notifications";
 import type { SidecarHandle } from "../sidecar";
-import { SidecarRequestTimeoutError } from "../sidecar/errors";
 import { getResourceManager, type ResourceManager } from "../storage/resourceManager";
 import { clearWorkspaceState } from "../storage/utils";
+import { RequestTimeoutError } from "../utils/timing";
 import { CCloudResourceLoader } from "./ccloudResourceLoader";
 import { DirectResourceLoader } from "./directResourceLoader";
 import { LocalResourceLoader } from "./localResourceLoader";
@@ -247,10 +247,7 @@ describe("ResourceLoader::checkedGetSubjects()", () => {
   });
 
   for (const [label, timeout] of [
-    [
-      "the request times out",
-      new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined),
-    ],
+    ["the request times out", new RequestTimeoutError("Request to the sidecar", 30_000, undefined)],
     ["the sidecar answers with a 504", createResponseError(504, "Gateway Timeout", "{}")],
   ] as const) {
     it(`Returns undefined and opens notification when ${label}`, async () => {
@@ -481,7 +478,7 @@ describe("ResourceLoader::getTopicsForCluster()", () => {
     ]);
     getSubjectsStub
       .onFirstCall()
-      .rejects(new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined));
+      .rejects(new RequestTimeoutError("Request to the sidecar", 30_000, undefined));
     getSubjectsStub
       .onSecondCall()
       .resolves([createTestSubject(TEST_LOCAL_SCHEMA_REGISTRY, "topic1-value")]);

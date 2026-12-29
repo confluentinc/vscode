@@ -5,7 +5,7 @@ import { getShowErrorNotificationWithButtonsStub } from "../../tests/stubs/notif
 import { getSidecarStub } from "../../tests/stubs/sidecar";
 
 import type { SidecarHandle } from "../sidecar";
-import { SidecarRequestTimeoutError } from "../sidecar/errors";
+import { RequestTimeoutError } from "../utils/timing";
 import { getCCloudResources } from "./ccloud";
 
 describe("ccloud.ts getCCloudResources()", () => {
@@ -34,7 +34,7 @@ describe("ccloud.ts getCCloudResources()", () => {
 
   it("Returns undefined and shows notification if query times out", async () => {
     sidecarStub.query.rejects(
-      new SidecarRequestTimeoutError("GraphQL request to the sidecar", 90_000, new Error("abort")),
+      new RequestTimeoutError("GraphQL request to the sidecar", 90_000, new Error("abort")),
     );
 
     const result = await getCCloudResources();

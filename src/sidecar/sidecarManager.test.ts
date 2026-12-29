@@ -6,8 +6,9 @@ import { createResponseError } from "../../tests/unit/testUtils";
 import { VersionResourceApi } from "../clients/sidecar";
 import * as errors from "../errors";
 import * as fsWrappers from "../utils/fsWrappers";
+import { RequestTimeoutError } from "../utils/timing";
 import { SIDECAR_REQUEST_TIMEOUT_MS } from "./constants";
-import { SidecarFatalError, SidecarRequestTimeoutError } from "./errors";
+import { SidecarFatalError } from "./errors";
 import * as sidecarLogging from "./logging";
 import { SidecarHandle } from "./sidecarHandle";
 import { SidecarManager } from "./sidecarManager";
@@ -282,7 +283,7 @@ describe("sidecarManager.ts", () => {
       for (const [label, error] of [
         [
           "a client-side timeout",
-          new SidecarRequestTimeoutError(
+          new RequestTimeoutError(
             "Request to the sidecar (GET http://127.0.0.1:26636/gateway/v1/version)",
             SIDECAR_REQUEST_TIMEOUT_MS,
             new Error("timeout"),
