@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
-import { CCLOUD_KAFKA_CLUSTER_NAME } from "../../test-resources";
+import { CCLOUD_ENVIRONMENT_NAME, CCLOUD_KAFKA_CLUSTER_NAME } from "../../test-resources";
 import { ConnectionType } from "../../types/connection";
 import { InputBox } from "../quickInputs/InputBox";
 import { Quickpick } from "../quickInputs/Quickpick";
@@ -130,8 +130,8 @@ export class TopicsView extends SearchableView {
         const kafkaClusterQuickpick = new Quickpick(this.page);
         await expect(kafkaClusterQuickpick.locator).toBeVisible();
         if (effectiveLabel) {
-          // CCloud: pin to the configured cluster name with an exact single-match guard
-          await kafkaClusterQuickpick.selectItemByText(effectiveLabel, { exact: true });
+          // CCloud: pin to the configured cluster name in the configured env
+          await kafkaClusterQuickpick.selectItemInGroup(effectiveLabel, CCLOUD_ENVIRONMENT_NAME);
         } else {
           // local/direct expose a single cluster, so the first item is unambiguous
           await expect(kafkaClusterQuickpick.items).not.toHaveCount(0);

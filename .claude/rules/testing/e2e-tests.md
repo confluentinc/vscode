@@ -49,6 +49,10 @@ happens to list first, leaking test-created resources into an unrelated environm
 - **Assert exactly one match** with `await expect(locator).toHaveCount(1)` before acting:
   Playwright's `hasText` is a substring match, so without the guard a name that is a prefix of
   another env's resource would still pick the wrong item.
+- **Names can repeat across environments** (`aws-cluster` exists in more than one env the test user
+  can see). Quickpicks list clusters and compute pools from every env under a separator per env, so
+  pick with `selectItemInGroup(name, CCLOUD_ENVIRONMENT_NAME)`. Resources view lookups by name
+  assume only the test env is expanded, which holds in each test's fresh profile.
 - **Route selections through the `ResourcesView` helpers** (`getEnvironment`, `getKafkaCluster`,
   `getFlinkComputePool`, and the shared `resolveCcloudLocator`), which already pin + assert
   single-match and throw with the list of visible names when the label is unset or ambiguous.
