@@ -1,6 +1,7 @@
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 import { chromium, expect } from "@playwright/test";
 import { stubMultipleDialogs } from "electron-playwright-helpers";
+import { execFileSync } from "child_process";
 import { readFile, unlink } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -244,10 +245,10 @@ export async function setupLocalConnection(
   await expect(resourcesView.localItem).toBeVisible();
 
   const localItem = new LocalConnectionItem(page, resourcesView.localItem);
-  const isExpanded = await resourcesView.localItem.getAttribute("aria-expanded");
-
-  if (isExpanded === "true") {
-    // container(s) already running - at least local Kafka should be available
+  // the local item looks the same when nothing is running as it does before the extension has found
+  // the running containers, so ask Docker instead of checking the item
+  if (isLocalKafkaContainerRunning()) {
+    await expect(localItem.locator).toHaveAttribute("aria-expanded", "true");
     await expect(resourcesView.localKafkaClusters).not.toHaveCount(0);
 
     if (options.schemaRegistry) {
@@ -269,6 +270,16 @@ export async function setupLocalConnection(
     result = await setupLocalSchemaRegistry(page);
   }
   return result;
+}
+
+/** Whether Docker is running a Kafka broker container that was created by the extension. */
+function isLocalKafkaContainerRunning(): boolean {
+  const names = execFileSync(
+    "docker",
+    ["ps", "--filter", "name=vscode-confluent-local-broker", "--format", "{{.Names}}"],
+    { encoding: "utf8", timeout: 10_000 },
+  );
+  return names.trim().length > 0;
 }
 
 export async function setupLocalKafka(page: Page) {
