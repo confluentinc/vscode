@@ -180,7 +180,7 @@ export class SchemasView extends SearchableView {
     await createNewSubjectItem.click();
 
     // enter subject name in the input box and submit
-    const subjectInputBox = new InputBox(page);
+    const subjectInputBox = new InputBox(page, "Schema Subject");
     await expect(subjectInputBox.input).toBeVisible();
     await subjectInputBox.input.fill(subjectName);
     await subjectInputBox.confirm();
@@ -225,7 +225,8 @@ export class SchemasView extends SearchableView {
     await hardDelete.click();
 
     // enter the confirmation text input
-    const confirmationBox = new InputBox(page);
+    // (deleting a subject with only one version asks about that version instead of the subject)
+    const confirmationBox = new InputBox(page, /^HARD Delete (Subject|Schema Version) /);
     await expect(confirmationBox.input).toBeVisible();
     await confirmationBox.input.fill(deletionConfirmation);
     await confirmationBox.confirm();
