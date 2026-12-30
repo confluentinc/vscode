@@ -598,6 +598,9 @@ async function shutdownElectronApp(electronApp: ElectronApplication): Promise<vo
         }
       }
     });
+    // the loop above also unrefs the IPC channel to the Playwright runner, and without it an idle
+    // worker exits with code 0 before the runner can send it the next spec file
+    process.channel?.ref();
     if (DEBUG_LOGGING_ENABLED && handles.length) {
       console.debug(`Unreferenced ${unrefdHandles}/${handles.length} handle(s)`);
     }
