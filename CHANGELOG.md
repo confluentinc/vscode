@@ -10,6 +10,9 @@ All notable changes to this extension will be documented in this file.
   right after a statement is submitted. The Results Viewer now retries before giving up, waiting as
   long as Confluent Cloud asks when it sends a rate-limit delay, instead of showing "Failed to load
   results."
+- Fixed a case where clicking an action on a direct connection right after editing it, such as
+  "Export connection details", did nothing.
+  ([#3496](https://github.com/confluentinc/vscode/issues/3496))
 
 ### Added
 
