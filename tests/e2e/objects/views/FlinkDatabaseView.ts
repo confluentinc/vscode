@@ -233,12 +233,17 @@ export class FlinkDatabaseView extends SearchableView {
     const artifactItem = new ViewItem(this.page, artifactLocator.first());
     await artifactItem.rightClickContextMenuAction("Register As UDF");
 
-    const classNameInput = new InputBox(this.page);
+    const classNameInput = new InputBox(this.page, undefined, {
+      placeholder: "your.package.ClassName",
+    });
     await expect(classNameInput.locator).toBeVisible();
     await classNameInput.input.fill(className);
     await classNameInput.confirm();
 
-    const functionNameInput = new InputBox(this.page);
+    // the placeholder suggests the class name without its package
+    const functionNameInput = new InputBox(this.page, undefined, {
+      placeholder: className.split(".").pop(),
+    });
     await expect(functionNameInput.locator).toBeVisible();
     await functionNameInput.input.fill(functionName);
     await functionNameInput.confirm();
@@ -314,7 +319,7 @@ export class FlinkDatabaseView extends SearchableView {
     // e2eResourceName adds the shared `e2e-vscode-` prefix and a random suffix.
     const fullArtifactName = e2eResourceName(path.basename(filePath, ".jar"));
 
-    const inputBox = new InputBox(this.page);
+    const inputBox = new InputBox(this.page, "Artifact Name");
     await expect(inputBox.locator).toBeVisible();
     await inputBox.input.fill(fullArtifactName);
     await inputBox.confirm();
@@ -412,7 +417,7 @@ export class FlinkDatabaseView extends SearchableView {
     await expect(nameItem).toBeVisible();
     await nameItem.click();
 
-    const inputBox = new InputBox(this.page);
+    const inputBox = new InputBox(this.page, "Artifact Name");
     await expect(inputBox.locator).toBeVisible();
     await inputBox.input.fill(artifactName);
     await inputBox.confirm();
