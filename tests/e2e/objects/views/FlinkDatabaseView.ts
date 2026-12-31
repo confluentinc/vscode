@@ -303,6 +303,9 @@ export class FlinkDatabaseView extends SearchableView {
     });
 
     await selectedJarFileItem.click();
+    // the form closes and reopens with the same title, so wait for the copy that shows the file name
+    // or the next click can land on the one that's closing
+    await expect(selectedJarFileItem).toContainText(path.basename(filePath));
   }
 
   /**
