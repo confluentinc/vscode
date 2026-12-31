@@ -22,6 +22,13 @@ export const CCLOUD_SIGNIN_URL_PATH = join(tmpdir(), "vscode-e2e-ccloud-signin-u
 export const NOT_CONNECTED_TEXT = "(No connection)";
 
 /**
+ * The extension's default Docker socket (see `src/docker/configs.ts`). The `docker` CLI may use a
+ * different one, based on its current context.
+ */
+const DOCKER_HOST =
+  process.platform === "win32" ? "npipe:////./pipe/docker_engine" : "unix:///var/run/docker.sock";
+
+/**
  * Creates a CCloud connection by logging in to Confluent Cloud from the sidebar auth flow,
  * completing the OAuth flow in a browser, and handling the callback in the extension.
  *
@@ -276,7 +283,15 @@ export async function setupLocalConnection(
 function isLocalKafkaContainerRunning(): boolean {
   const names = execFileSync(
     "docker",
-    ["ps", "--filter", "name=vscode-confluent-local-broker", "--format", "{{.Names}}"],
+    [
+      "--host",
+      DOCKER_HOST,
+      "ps",
+      "--filter",
+      "name=vscode-confluent-local-broker",
+      "--format",
+      "{{.Names}}",
+    ],
     { encoding: "utf8", timeout: 10_000 },
   );
   return names.trim().length > 0;
