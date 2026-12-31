@@ -9,6 +9,12 @@ import { ResponseError as ScaffoldingServiceResponseError } from "./clients/scaf
 import { ResponseError as SchemaRegistryResponseError } from "./clients/schemaRegistryRest";
 import { ResponseError as SidecarResponseError } from "./clients/sidecar";
 import { Logger } from "./logging";
+import {
+  CCloudReconnectTimeoutError,
+  SidecarRequestTimeoutError,
+  sidecarTimeoutMessage,
+  timedOutWaitingFor,
+} from "./sidecar/errors";
 import { sentryCaptureException } from "./telemetry/sentryClient";
 
 const logger = new Logger("errors");
@@ -130,6 +136,44 @@ export function getNestedErrorChain(error: Error): Record<string, string | undef
   return chain;
 }
 
+/** Whether the error, or any error in its `cause` chain, is a request timeout or a 504. */
+export function isOrWrapsTimeout(error: Error): boolean {
+  let current: Error | undefined = error;
+  while (current) {
+    // a 504 means a gateway or proxy gave up waiting upstream, which is just as expected
+    if (
+      current instanceof SidecarRequestTimeoutError ||
+      current instanceof CCloudReconnectTimeoutError ||
+      isResponseErrorWithStatus(current, 504)
+    ) {
+      return true;
+    }
+    current = hasErrorCause(current) ? current.cause : undefined;
+  }
+  return false;
+}
+
+/**
+ * A readable message when a request that was sent got no answer in time, either at the sidecar (its
+ * 504 names the host) or at our own client timeout, or `undefined` for any other failure. After one
+ * of these, a request that isn't idempotent may still have taken effect.
+ * @param target What to name when the error doesn't say what timed out.
+ */
+export async function requestTimeoutMessage(
+  error: unknown,
+  target: string,
+): Promise<string | undefined> {
+  if (isResponseError(error)) {
+    // an unreadable body still gets the fallback message for a 504
+    const body = await extractResponseBody(error).catch(() => undefined);
+    return sidecarTimeoutMessage(error.response.status, body, target);
+  }
+  if (error instanceof SidecarRequestTimeoutError) {
+    return timedOutWaitingFor(target);
+  }
+  return undefined;
+}
+
 /** Error class wrapper with a custom name and message, used for Sentry tracking. */
 export class CustomError extends Error {
   constructor(
@@ -147,7 +191,8 @@ export class CustomError extends Error {
  *
  * `ResponseError` variants will be handled to extract more information from the response itself.
  * Nested errors (with `cause` properties) will be handled to extract the error chain for
- * additional error context.
+ * additional error context. A request or reconnect timeout or an HTTP 504, or an error caused by
+ * one, is logged but never sent to Sentry.
  *
  * @param e Error to log
  * @param message Text to add in the logger.error() message and top-level Sentry error message
@@ -187,7 +232,13 @@ async function _logError(
     // one of our ResponseError types, attempt to extract more information before logging
     const responseError = e as AnyResponseError;
     const resp: Response = responseError.response;
-    const errorBody: string = await resp.clone().text();
+    let errorBody: string;
+    try {
+      errorBody = await resp.clone().text();
+    } catch (readError) {
+      // a body that can't be read shouldn't lose the rest of the report
+      errorBody = `<unreadable body: ${readError}>`;
+    }
     logErrorMessage = `Error response: ${message}`;
     errorContext = {
       responseStatus: resp.status,
@@ -224,7 +275,8 @@ async function _logError(
   }
 
   logger.error(logErrorMessage, { ...errorContext, ...sentryContext });
-  if (Object.keys(sentryContext).length) {
+  // timeouts are expected during network trouble, so they'd only add noise to Sentry
+  if (Object.keys(sentryContext).length && !isOrWrapsTimeout(e)) {
     sentryCaptureException(wrappedError, {
       captureContext: {
         ...sentryContext,

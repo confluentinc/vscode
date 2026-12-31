@@ -1,6 +1,6 @@
 import { graphql } from "gql.tada";
 import { LOCAL_CONNECTION_ID } from "../constants";
-import { logError } from "../errors";
+import { isOrWrapsTimeout, logError } from "../errors";
 import { ENABLE_MEDUSA_CONTAINER } from "../extensionSettings/constants";
 import { LocalEnvironment } from "../models/environment";
 import { LocalKafkaCluster } from "../models/kafkaCluster";
@@ -15,9 +15,10 @@ import { discoverMedusa } from "../sidecar/connections/local";
  * Discover local resources (Kafka clusters, Schema Registry, Medusa) via Sidecar
  *
  * Will only try to discover Medusa if Medusa integration is enabled in settings.
- * @returns Zero or single element array of LocalEnvironment objects representing discovered local resources
+ * @returns Zero or single element array of LocalEnvironment objects representing discovered local
+ * resources, or `undefined` if the query timed out, so the empty result isn't cached
  */
-export async function getLocalResources(): Promise<LocalEnvironment[]> {
+export async function getLocalResources(): Promise<LocalEnvironment[] | undefined> {
   let envs: LocalEnvironment[] = [];
 
   const query = graphql(`
@@ -49,7 +50,8 @@ export async function getLocalResources(): Promise<LocalEnvironment[]> {
   } catch (error) {
     logError(error, "local resources", { extra: { connectionId: LOCAL_CONNECTION_ID } });
     void showErrorNotificationWithButtons(`Failed to fetch local resources: ${error}`);
-    return envs;
+    // only a timeout is worth refetching; other errors would re-notify on every refresh
+    return error instanceof Error && isOrWrapsTimeout(error) ? undefined : envs;
   }
 
   const localConnections = response.localConnections;

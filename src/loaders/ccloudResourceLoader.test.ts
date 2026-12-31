@@ -89,6 +89,8 @@ import type { FlinkRelation } from "../models/flinkRelation";
 import type { FlinkUdf } from "../models/flinkUDF";
 import * as notifications from "../notifications";
 import * as connections from "../sidecar/connections";
+import { CCLOUD_CONNECTION_UPDATE_TIMEOUT_MS } from "../sidecar/constants";
+import { SidecarRequestTimeoutError } from "../sidecar/errors";
 import * as watcher from "../sidecar/connections/watcher";
 import { WorkspaceStorageKeys } from "../storage/constants";
 import {
@@ -726,6 +728,16 @@ describe("CCloudResourceLoader", () => {
       sinon.assert.calledOnce(getEnvironmentsStub);
       sinon.assert.calledOnce(getCurrentOrganizationStub);
       assert.strictEqual(loader["organization"], null);
+    });
+
+    it("should not cache anything when getCCloudResources returns undefined", async () => {
+      getEnvironmentsStub.resolves(undefined);
+      getCurrentOrganizationStub.resolves(TEST_CCLOUD_ORGANIZATION);
+
+      await loader["doLoadCoarseResources"]();
+
+      sinon.assert.notCalled(stubbedResourceManager.setEnvironments);
+      assert.strictEqual(loader["coarseLoadingComplete"], false);
     });
 
     it("should set CCloud resources when available", async () => {
@@ -2260,6 +2272,31 @@ describe("CCloudResourceLoader", () => {
         ensureCoarseResourcesLoadedStub,
         workspacesApiStub.getWsV1Workspace,
       );
+    });
+
+    it("should say an org switch timed out instead of asking about access", async () => {
+      getCurrentOrganizationStub.resolves({
+        id: "different-org-id",
+        name: "Different Org",
+        current: true,
+      });
+      showInformationMessageStub.resolves("Switch Organization");
+      tryToUpdateConnectionStub.rejects(
+        new SidecarRequestTimeoutError(
+          "Request to the sidecar",
+          CCLOUD_CONNECTION_UPDATE_TIMEOUT_MS,
+          new Error("timeout"),
+        ),
+      );
+
+      const result = await loader.getFlinkWorkspace(testParams);
+
+      assert.strictEqual(result, null);
+      sinon.assert.calledOnceWithExactly(
+        showErrorNotificationStub,
+        `Unable to switch to organization "${testParams.organizationId}": Timed out waiting for Confluent Cloud. Open the Flink workspace link again to retry.`,
+      );
+      sinon.assert.notCalled(workspacesApiStub.getWsV1Workspace);
     });
 
     it("should show error notification and return null when org switch fails", async () => {

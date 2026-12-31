@@ -372,6 +372,20 @@ describe("viewProviders/resources.ts", () => {
           assert.deepStrictEqual(environments, []);
         });
 
+        it("should stay shown with its last known environment when a refresh can't load it", async () => {
+          loaderGetEnvironmentsStub.resolves([TEST_DIRECT_ENVIRONMENT_WITH_KAFKA_AND_SR]);
+          await directConnectionRow.refresh(true);
+          loaderGetEnvironmentsStub.resolves([]);
+
+          await directConnectionRow.refresh(true);
+
+          assert.strictEqual(directConnectionRow.usable, true);
+          assert.strictEqual(directConnectionRow.connected, true);
+          assert.deepStrictEqual(directConnectionRow.environments, [
+            TEST_DIRECT_ENVIRONMENT_WITH_KAFKA_AND_SR,
+          ]);
+        });
+
         it("behavior when environment found but no latest websocket event", async () => {
           loaderGetEnvironmentsStub.resolves([TEST_DIRECT_ENVIRONMENT_WITH_KAFKA_AND_SR]);
           const environments = await directConnectionRow.getEnvironments();
@@ -744,6 +758,16 @@ describe("viewProviders/resources.ts", () => {
             sandbox.assert.calledOnce(getEnvironmentsStub);
             assert.strictEqual(ccloudConnectionRow.ccloudOrganization, TEST_CCLOUD_ORGANIZATION);
             assert.strictEqual(ccloudConnectionRow.environments.length, 1);
+          });
+
+          it("should still render when environments load but the organization doesn't", async () => {
+            getOrganizationStub.resolves(undefined);
+
+            await ccloudConnectionRow.refresh(true);
+            const treeItem = ccloudConnectionRow.getTreeItem();
+
+            assert.strictEqual(ccloudConnectionRow.connected, true);
+            assert.strictEqual(treeItem.description, "");
           });
 
           it("handles error raised from getEnvironments", async () => {

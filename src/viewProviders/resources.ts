@@ -116,13 +116,18 @@ export abstract class ConnectionRow<ET extends ConcreteEnvironment, LT extends R
       environments: refreshedEnvironments.length,
     });
 
-    // In-place merge of updated environments to the existing environments array, keeping
-    // object
-    mergeUpdates(this.environments, refreshedEnvironments);
+    this.storeEnvironments(refreshedEnvironments);
 
     this.logger.debug("Refreshed cache of environments", {
       environments: this.environments.length,
     });
+  }
+
+  /** Update {@linkcode environments} with the result of a refresh. */
+  protected storeEnvironments(refreshedEnvironments: ET[]): void {
+    // In-place merge of updated environments to the existing environments array, keeping
+    // object
+    mergeUpdates(this.environments, refreshedEnvironments);
   }
 
   /** Drive getting the environment(s) from the ResourceLoader. */
@@ -281,7 +286,8 @@ export class CCloudConnectionRow extends ConnectionRow<CCloudEnvironment, CCloud
   }
 
   get status(): string {
-    return this.connected ? this.ccloudOrganization!.name : "(No connection)";
+    // the organization can fail to load even when the environments don't
+    return this.connected ? this.ccloudOrganization?.name ?? "" : "(No connection)";
   }
 
   get tooltip(): string {
@@ -353,6 +359,16 @@ export class DirectConnectionRow extends SingleEnvironmentConnectionRow<
     }
 
     return environments;
+  }
+
+  /**
+   * Keep the last known environment when none was loaded, since dropping it would hide the row along
+   * with its refresh action. Rows for deleted connections are removed separately.
+   */
+  protected override storeEnvironments(refreshedEnvironments: DirectEnvironment[]): void {
+    if (refreshedEnvironments.length > 0) {
+      super.storeEnvironments(refreshedEnvironments);
+    }
   }
 
   /**

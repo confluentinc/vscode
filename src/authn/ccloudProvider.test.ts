@@ -21,6 +21,7 @@ import * as notifications from "../notifications";
 import { getSidecar } from "../sidecar";
 import * as ccloud from "../sidecar/connections/ccloud";
 import * as watcher from "../sidecar/connections/watcher";
+import { SidecarRequestTimeoutError } from "../sidecar/errors";
 import * as sidecarLogging from "../sidecar/logging";
 import { SecretStorageKeys } from "../storage/constants";
 import type { ResourceManager } from "../storage/resourceManager";
@@ -114,6 +115,16 @@ describe("authn/ccloudProvider.ts", () => {
 
         sinon.assert.calledOnce(createCCloudConnectionStub);
         sinon.assert.calledOnce(browserAuthFlowStub);
+      });
+
+      it("should reject without creating a connection when the connection lookup times out", async () => {
+        const timeout = new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined);
+        getCCloudConnectionStub.rejects(timeout);
+
+        await assert.rejects(authProvider.createSession(), timeout);
+
+        sinon.assert.notCalled(createCCloudConnectionStub);
+        sinon.assert.notCalled(browserAuthFlowStub);
       });
 
       it("should reuse an existing CCloud connection", async () => {
@@ -344,6 +355,53 @@ describe("authn/ccloudProvider.ts", () => {
         assert.deepStrictEqual(sessions[0], TEST_CCLOUD_AUTH_SESSION);
       });
 
+      for (const { cachedSession, description } of [
+        { cachedSession: TEST_CCLOUD_AUTH_SESSION, description: "return the cached session" },
+        { cachedSession: null, description: "return no session" },
+      ]) {
+        it(`should ${description} and leave the sign-in state alone when the connection lookup times out`, async () => {
+          const stubbedSecretStorage: StubbedSecretStorage = getStubbedSecretStorage(sandbox);
+          stubbedSecretStorage.get.resolves("true");
+          const updateContextValueStub = sandbox.stub().resolves();
+          authProvider["updateContextValue"] = updateContextValueStub;
+          authProvider["_session"] = cachedSession;
+          getCCloudConnectionStub.rejects(
+            new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined),
+          );
+
+          const sessions = await authProvider.getSessions();
+
+          assert.deepStrictEqual(sessions, cachedSession ? [cachedSession] : []);
+          sinon.assert.notCalled(stubbedSecretStorage.delete);
+          sinon.assert.notCalled(handleSessionRemovedStub);
+          sinon.assert.notCalled(updateContextValueStub);
+          sinon.assert.notCalled(ccloudConnectedFireStub);
+        });
+      }
+
+      for (const { authCompleted, description } of [
+        { authCompleted: undefined, description: "another window signed out" },
+        { authCompleted: "false", description: "another window signed out and failed to sign in" },
+      ]) {
+        it(`should drop the session and announce the disconnect when the connection lookup times out after ${description}`, async () => {
+          const stubbedSecretStorage: StubbedSecretStorage = getStubbedSecretStorage(sandbox);
+          stubbedSecretStorage.get
+            .withArgs(SecretStorageKeys.AUTH_COMPLETED)
+            .resolves(authCompleted);
+          authProvider["_session"] = TEST_CCLOUD_AUTH_SESSION;
+          getCCloudConnectionStub.rejects(
+            new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined),
+          );
+
+          const sessions = await authProvider.getSessions();
+
+          assert.deepStrictEqual(sessions, []);
+          sinon.assert.calledOnceWithExactly(ccloudConnectedFireStub, false);
+          sinon.assert.calledOnceWithExactly(handleSessionRemovedStub);
+          sinon.assert.notCalled(stubbedSecretStorage.delete);
+        });
+      }
+
       it("should handle missing 'user' info when trying to convert an authenticated Connection to a VS Code AuthenticationSession", async () => {
         const badConnection = ConnectionFromJSON({
           ...TEST_AUTHENTICATED_CCLOUD_CONNECTION,
@@ -421,6 +479,19 @@ describe("authn/ccloudProvider.ts", () => {
           SecretStorageKeys.CCLOUD_STATE,
         );
         sinon.assert.calledOnceWithExactly(handleSessionRemovedStub, true);
+      });
+
+      it("should reject and stay signed in when the connection lookup times out", async () => {
+        const handleSessionRemovedStub = sandbox.stub().resolves();
+        authProvider["handleSessionRemoved"] = handleSessionRemovedStub;
+        const timeout = new SidecarRequestTimeoutError("Request to the sidecar", 30_000, undefined);
+        getCCloudConnectionStub.rejects(timeout);
+        authProvider["_session"] = TEST_CCLOUD_AUTH_SESSION;
+
+        await assert.rejects(authProvider.removeSession("sessionId"), timeout);
+
+        sinon.assert.notCalled(deleteCCloudConnectionStub);
+        sinon.assert.notCalled(handleSessionRemovedStub);
       });
 
       it("should only update the provider's internal state when no connection exists", async () => {

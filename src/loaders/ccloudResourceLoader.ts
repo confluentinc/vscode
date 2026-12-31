@@ -16,6 +16,7 @@ import {
   CCLOUD_CONNECTION_SPEC,
 } from "../constants";
 import { ccloudConnected, ccloudOrganizationChanged, flinkStatementDeleted } from "../emitters";
+import { requestTimeoutMessage } from "../errors";
 import type { FlinkWorkspaceParams } from "../flinkSql/flinkWorkspace";
 import type { IFlinkStatementSubmitParameters } from "../flinkSql/statementUtils";
 import {
@@ -157,7 +158,7 @@ export class CCloudResourceLoader extends CachingResourceLoader<
   }
 
   /** Fulfill ResourceLoader::getEnvironmentsFromGraphQL */
-  protected async getEnvironmentsFromGraphQL(): Promise<CCloudEnvironment[]> {
+  protected async getEnvironmentsFromGraphQL(): Promise<CCloudEnvironment[] | undefined> {
     // Drive the GQL query.
     return await getCCloudResources();
   }
@@ -877,7 +878,14 @@ export class CCloudResourceLoader extends CachingResourceLoader<
             ide_auth_callback_uri: CCLOUD_AUTH_CALLBACK_URI,
           },
         });
-      } catch {
+      } catch (error) {
+        const timeoutMessage = await requestTimeoutMessage(error, "Confluent Cloud");
+        if (timeoutMessage) {
+          await showErrorNotificationWithButtons(
+            `Unable to switch to organization "${params.organizationId}": ${timeoutMessage}. Open the Flink workspace link again to retry.`,
+          );
+          return null;
+        }
         const session = await getCCloudAuthSession();
         const userName = session?.account.label || "unknown";
         await showErrorNotificationWithButtons(
