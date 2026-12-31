@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 
 export enum NotificationType {
   Info = "info",
@@ -62,9 +63,12 @@ export class Notification {
   async dismiss(): Promise<void> {
     const dismissButton = this.toolbar.locator(".codicon-notifications-clear");
     // dismiss isn't visible by default on notifications without action buttons, so hover over it
-    // first to be safe
-    await this.mainRow.hover();
-    await dismissButton.click();
+    // first to be safe. The notification can still be sliding into place and move out from under the
+    // mouse, which hides the button again, so hover again if the click doesn't go through
+    await expect(async () => {
+      await this.mainRow.hover({ timeout: 2_000 });
+      await dismissButton.click({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
   }
 
   /** Click a specific action button in the details row by its `buttonText`. */
