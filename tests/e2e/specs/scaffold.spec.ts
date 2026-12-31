@@ -134,7 +134,9 @@ test.describe("Project Scaffolding", { tag: [Tag.ProjectScaffolding] }, () => {
     test(`should apply ${templateDisplayName} template from URI`, async ({ page }) => {
       // Given we call the projectScaffold URI handler
       await executeVSCodeCommand(page, "confluent.handleUri");
-      const uriInputBox = new InputBox(page);
+      const uriInputBox = new InputBox(page, undefined, {
+        placeholder: `${URI_SCHEME}://confluentinc.vscode-confluent/path`,
+      });
       await expect(uriInputBox.locator).toBeVisible();
       await uriInputBox.input.fill(
         `${URI_SCHEME}://confluentinc.vscode-confluent/projectScaffold?collection=vscode&template=${templateName}&cc_bootstrap_server=localhost:9092&isFormNeeded=true`,
