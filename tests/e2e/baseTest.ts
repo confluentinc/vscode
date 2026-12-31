@@ -1,8 +1,8 @@
-import type { ChildProcess } from "child_process";
-import { subscribe } from "diagnostics_channel";
 import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
 import { _electron as electron, expect, test as testBase } from "@playwright/test";
 import archiver from "archiver";
+import type { ChildProcess } from "child_process";
+import { execFileSync } from "child_process";
 import { stubAllDialogs, stubDialog } from "electron-playwright-helpers";
 import { createWriteStream, existsSync, mkdtempSync, readFileSync } from "fs";
 import { tmpdir } from "os";
@@ -148,6 +148,11 @@ export const test = testBase.extend<VSCodeFixtures>({
     if (!electronApp) {
       throw new Error("Failed to launch VS Code electron app");
     }
+    // get these now, since `process()` throws once the app has closed
+    const electronProcess = electronApp.process();
+    const processClosed = new Promise<boolean>((resolve) => {
+      electronProcess.once("close", () => resolve(true));
+    });
 
     const context = electronApp.context();
     // grant clipboard access for writing content into editors and reading copied values
@@ -183,7 +188,7 @@ export const test = testBase.extend<VSCodeFixtures>({
       }
     }
 
-    await shutdownElectronApp(electronApp);
+    await shutdownElectronApp(electronApp, electronProcess, processClosed);
   },
 
   page: async ({ electronApp, testTempDir }, use, testInfo) => {
@@ -551,13 +556,14 @@ type NodeProcessWithGetActiveHandles = NodeJS.Process & {
  * happen, causing the test worker to hang and eventually time out.
  *
  * This function attempts to close the app gracefully, but if it doesn't exit within a timeout,
- * it force kills the process group. It also unrefs any remaining active handles to allow the
- * worker teardown to complete.
+ * it force kills the process group and waits for it to be gone. It also unrefs any remaining active
+ * handles to allow the worker teardown to complete.
  */
-async function shutdownElectronApp(electronApp: ElectronApplication): Promise<void> {
-  // Playwright no longer provides this once the app has closed
-  const electronProcess = electronApp.process();
-
+async function shutdownElectronApp(
+  electronApp: ElectronApplication,
+  electronProcess: ChildProcess,
+  processClosed: Promise<boolean>,
+): Promise<void> {
   // 1) wait for close() to complete, but with a short timeout
   let timeout: NodeJS.Timeout | undefined;
   try {
@@ -581,15 +587,32 @@ async function shutdownElectronApp(electronApp: ElectronApplication): Promise<vo
     if (pid && pid > 1) {
       process.kill(pid, 0); // status check
       console.warn("Electron still running after close(), force killing process group...");
-      process.kill(-pid, 9); // SIGKILL entire process group (negative PID)
+      if (process.platform === "win32") {
+        // no process groups on Windows, and this PID is only the shell that Playwright started
+        execFileSync("taskkill", ["/pid", `${pid}`, "/T", "/F"], { stdio: "ignore" });
+      } else {
+        process.kill(-pid, 9); // SIGKILL entire process group (negative PID)
+      }
     }
   } catch {
     // process no longer exists, no action needed
   }
 
-  // 3) close our end of the app's output pipes, since a process it started can outlive it and hold
-  // them open, and Playwright waits for them to close when it stops the worker
+  // 3) wait until Playwright knows the process is gone, or it tries to close the app itself when the
+  // worker stops. That never finishes if a process started by the app outlives it, because that
+  // process still holds the app's debugging connection open. It can also hold the output pipes open,
+  // so close our end of those first or "close" is never emitted.
   electronProcess.stdio.forEach((stream) => stream?.destroy());
+  const closed = await Promise.race([
+    processClosed,
+    new Promise<boolean>((resolve) => {
+      timeout = setTimeout(() => resolve(false), 5000);
+    }),
+  ]);
+  clearTimeout(timeout);
+  if (!closed) {
+    console.warn("Electron process still not closed, so the Playwright worker may not stop");
+  }
 
   // 4) unref any remaining handles to allow the worker teardown to complete cleanly
   try {
@@ -609,41 +632,10 @@ async function shutdownElectronApp(electronApp: ElectronApplication): Promise<vo
     // the loop above also unrefs the IPC channel to the Playwright runner, and without it an idle
     // worker exits with code 0 before the runner can send it the next spec file
     process.channel?.ref();
-    if (process.platform === "linux") {
-      setInterval(reportStartedProcesses, 20_000).unref();
-    }
     if (DEBUG_LOGGING_ENABLED && handles.length) {
       console.debug(`Unreferenced ${unrefdHandles}/${handles.length} handle(s)`);
     }
   } catch {
     // ignore errors during unref since we can't do much about them
   }
-}
-
-// TEMPORARY: report what keeps a finished worker from exiting on Linux CI; to be removed
-const startedProcesses: ChildProcess[] = [];
-
-function describeProcess(child: ChildProcess): string {
-  let state = "gone";
-  try {
-    state = readFileSync(`/proc/${child.pid}/status`, "utf-8").match(/State:\s+(.*)/)?.[1] ?? "?";
-  } catch {
-    // process no longer exists
-  }
-  const pipes = child.stdio.map((s) => (s ? (s.destroyed ? "closed" : "OPEN") : "-")).join(",");
-  const name = path.basename(child.spawnfile);
-  return `${name} pid=${child.pid} exit=${child.exitCode}/${child.signalCode} os=${state} pipes=${pipes} closeListeners=${child.listenerCount("close")}`;
-}
-
-function reportStartedProcesses(): void {
-  const active = process.getActiveResourcesInfo().join(",");
-  console.log(
-    `[worker-exit] active=${active}\n  ${startedProcesses.map(describeProcess).join("\n  ")}`,
-  );
-}
-
-if (process.platform === "linux") {
-  subscribe("child_process", (message) => {
-    startedProcesses.push((message as { process: ChildProcess }).process);
-  });
 }
