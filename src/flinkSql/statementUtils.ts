@@ -9,7 +9,7 @@ import {
   CreateSqlv1StatementRequestKindEnum,
 } from "../clients/flinkSql";
 import { uriMetadataSet } from "../emitters";
-import { isResponseErrorWithStatus } from "../errors";
+import { isConnectionNotFoundError, isResponseErrorWithStatus } from "../errors";
 import { FLINK_CONFIG_STATEMENT_PREFIX } from "../extensionSettings/constants";
 import { Logger } from "../logging";
 import type { CCloudEnvironment } from "../models/environment";
@@ -276,7 +276,8 @@ export async function refreshFlinkStatement(
     );
     return restFlinkStatementToModel(routeResponse, statement);
   } catch (error) {
-    if (isResponseErrorWithStatus(error, 404)) {
+    // a missing connection says nothing about the statement, which may be back after signing in
+    if (isResponseErrorWithStatus(error, 404) && !(await isConnectionNotFoundError(error))) {
       logger.info(`Flink statement ${statement.name} no longer exists`);
       return null;
     } else {

@@ -130,7 +130,7 @@ export class FlinkDatabaseView extends SearchableView {
   private async clickClusterItemFromSelectedDB(clusterLabel?: string): Promise<void> {
     await this.clickSelectKafkaClusterAsFlinkDatabase();
 
-    const kafkaClusterQuickpick = new Quickpick(this.page);
+    const kafkaClusterQuickpick = new Quickpick(this.page, "Select a Kafka cluster");
     await expect(kafkaClusterQuickpick.locator).toBeVisible();
 
     const label = clusterLabel ?? CCLOUD_KAFKA_CLUSTER_NAME;
@@ -178,7 +178,7 @@ export class FlinkDatabaseView extends SearchableView {
   async selectKafkaClusterByProviderRegion(provider: string, region: string): Promise<void> {
     await this.clickSelectKafkaClusterAsFlinkDatabase();
 
-    const kafkaClusterQuickpick = new Quickpick(this.page);
+    const kafkaClusterQuickpick = new Quickpick(this.page, "Select a Kafka cluster");
     await expect(kafkaClusterQuickpick.locator).toBeVisible();
 
     // select by the configured cluster's unique name: the quickpick lists clusters from every
@@ -233,12 +233,17 @@ export class FlinkDatabaseView extends SearchableView {
     const artifactItem = new ViewItem(this.page, artifactLocator.first());
     await artifactItem.rightClickContextMenuAction("Register As UDF");
 
-    const classNameInput = new InputBox(this.page);
+    const classNameInput = new InputBox(this.page, undefined, {
+      placeholder: "your.package.ClassName",
+    });
     await expect(classNameInput.locator).toBeVisible();
     await classNameInput.input.fill(className);
     await classNameInput.confirm();
 
-    const functionNameInput = new InputBox(this.page);
+    // the placeholder suggests the class name without its package
+    const functionNameInput = new InputBox(this.page, undefined, {
+      placeholder: className.split(".").pop(),
+    });
     await expect(functionNameInput.locator).toBeVisible();
     await functionNameInput.input.fill(functionName);
     await functionNameInput.confirm();
@@ -278,7 +283,7 @@ export class FlinkDatabaseView extends SearchableView {
     const containerItem = new ViewItem(this.page, container);
     await containerItem.clickInlineAction("Upload Flink Artifact to Confluent Cloud");
 
-    const quickpick = new Quickpick(this.page);
+    const quickpick = new Quickpick(this.page, "Upload Flink Artifact");
     await expect(quickpick.locator).toBeVisible();
     await expect(quickpick.items).not.toHaveCount(0);
   }
@@ -289,7 +294,7 @@ export class FlinkDatabaseView extends SearchableView {
    * @param filePath - The path to the JAR file
    */
   private async selectJarFile(electronApp: ElectronApplication, filePath: string): Promise<void> {
-    const quickpick = new Quickpick(this.page);
+    const quickpick = new Quickpick(this.page, "Upload Flink Artifact");
     const selectedJarFileItem = quickpick.items.filter({ hasText: "3. Select JAR File" }).first();
     await expect(selectedJarFileItem).toBeVisible();
 
@@ -298,6 +303,9 @@ export class FlinkDatabaseView extends SearchableView {
     });
 
     await selectedJarFileItem.click();
+    // the form closes and reopens with the same title, so wait for the copy that shows the file name
+    // or the next click can land on the one that's closing
+    await expect(selectedJarFileItem).toContainText(path.basename(filePath));
   }
 
   /**
@@ -306,7 +314,7 @@ export class FlinkDatabaseView extends SearchableView {
    * @returns The full artifact name with random suffix
    */
   private async enterArtifactName(filePath: string): Promise<string> {
-    const quickpick = new Quickpick(this.page);
+    const quickpick = new Quickpick(this.page, "Upload Flink Artifact");
     const artifactItem = quickpick.items.filter({ hasText: "4. Artifact Name" }).first();
     await expect(artifactItem).toBeVisible();
     await artifactItem.click();
@@ -314,7 +322,7 @@ export class FlinkDatabaseView extends SearchableView {
     // e2eResourceName adds the shared `e2e-vscode-` prefix and a random suffix.
     const fullArtifactName = e2eResourceName(path.basename(filePath, ".jar"));
 
-    const inputBox = new InputBox(this.page);
+    const inputBox = new InputBox(this.page, "Artifact Name");
     await expect(inputBox.locator).toBeVisible();
     await inputBox.input.fill(fullArtifactName);
     await inputBox.confirm();
@@ -326,7 +334,7 @@ export class FlinkDatabaseView extends SearchableView {
    * Confirm the artifact upload by clicking the upload action.
    */
   private async confirmUpload(): Promise<void> {
-    const quickpick = new Quickpick(this.page);
+    const quickpick = new Quickpick(this.page, "Upload Flink Artifact");
     const uploadAction = quickpick.items.filter({ hasText: "Upload Artifact" }).first();
     await expect(uploadAction).toBeVisible();
     await uploadAction.click();
@@ -375,7 +383,7 @@ export class FlinkDatabaseView extends SearchableView {
    */
   async uploadFlinkArtifactFromJAR(artifactName: string, providerRegion?: string): Promise<string> {
     // Wait for the quickpick to appear
-    const quickpick = new Quickpick(this.page);
+    const quickpick = new Quickpick(this.page, "Upload Flink Artifact");
     await expect(quickpick.locator).toBeVisible();
 
     // Step 1: Select Environment - pin to the configured env instead of `.first()`, which could
@@ -384,8 +392,8 @@ export class FlinkDatabaseView extends SearchableView {
     await expect(environmentItem).toBeVisible();
     await environmentItem.click();
 
-    await expect(quickpick.locator).toBeVisible();
-    await quickpick.selectItemByText(CCLOUD_ENVIRONMENT_NAME, { exact: true });
+    const environmentQuickpick = new Quickpick(this.page, "Select an environment");
+    await environmentQuickpick.selectItemByText(CCLOUD_ENVIRONMENT_NAME, { exact: true });
 
     // Step 2: Select Cloud Provider & Region
     await expect(quickpick.locator).toBeVisible();
@@ -395,12 +403,13 @@ export class FlinkDatabaseView extends SearchableView {
     await expect(cloudRegionItem).toBeVisible();
     await cloudRegionItem.click();
 
-    await expect(quickpick.locator).toBeVisible();
-    await expect(quickpick.items).not.toHaveCount(0);
+    const regionQuickpick = new Quickpick(this.page, "Select a region containing a Flink database");
+    await expect(regionQuickpick.locator).toBeVisible();
+    await expect(regionQuickpick.items).not.toHaveCount(0);
     const provider: string = providerRegion ? providerRegion.split("/")[0] : "";
     const providerRegionItem = providerRegion
-      ? quickpick.items.filter({ hasText: provider }).first()
-      : quickpick.items.first();
+      ? regionQuickpick.items.filter({ hasText: provider }).first()
+      : regionQuickpick.items.first();
     await providerRegionItem.click();
 
     // Step 3 (JAR file) should already be completed
@@ -411,7 +420,7 @@ export class FlinkDatabaseView extends SearchableView {
     await expect(nameItem).toBeVisible();
     await nameItem.click();
 
-    const inputBox = new InputBox(this.page);
+    const inputBox = new InputBox(this.page, "Artifact Name");
     await expect(inputBox.locator).toBeVisible();
     await inputBox.input.fill(artifactName);
     await inputBox.confirm();

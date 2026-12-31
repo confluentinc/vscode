@@ -6,18 +6,33 @@ export class InputBox {
     public readonly page: Page,
     /** Optional pattern to filter input boxes by their `title` text. */
     public readonly titlePattern?: string | RegExp,
+    /** Other ways to identify an input box that has no `title`, or shares it with another one. */
+    public readonly options: { placeholder?: string; prompt?: string } = {},
   ) {}
 
-  /** The main input box widget locator. */
+  /**
+   * The main input box widget locator.
+   *
+   * VS Code shows every quickpick and input box in the same widget, so without a filter this also
+   * matches whichever one was open before the expected input box.
+   */
   get locator(): Locator {
-    const baseLocator = this.page.locator(".quick-input-widget");
-    if (!this.titlePattern) {
-      return baseLocator;
+    const { placeholder, prompt } = this.options;
+    let locator = this.page.locator(".quick-input-widget");
+    if (this.titlePattern) {
+      locator = locator.filter({
+        has: this.page.locator(".quick-input-title", { hasText: this.titlePattern }),
+      });
     }
-
-    return baseLocator.filter({
-      has: this.page.locator(".quick-input-title", { hasText: this.titlePattern }),
-    });
+    if (placeholder) {
+      locator = locator.filter({ has: this.page.getByPlaceholder(placeholder, { exact: true }) });
+    }
+    if (prompt) {
+      locator = locator.filter({
+        has: this.page.locator(".quick-input-message", { hasText: prompt }),
+      });
+    }
+    return locator;
   }
 
   /** Get the input field within the input box. */

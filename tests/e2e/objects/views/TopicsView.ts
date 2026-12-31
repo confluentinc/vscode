@@ -127,7 +127,7 @@ export class TopicsView extends SearchableView {
       }
       case SelectKafkaCluster.FromTopicsViewButton: {
         await this.clickSelectKafkaCluster();
-        const kafkaClusterQuickpick = new Quickpick(this.page);
+        const kafkaClusterQuickpick = new Quickpick(this.page, "Select a Kafka cluster");
         await expect(kafkaClusterQuickpick.locator).toBeVisible();
         if (effectiveLabel) {
           // CCloud: pin to the configured cluster name with an exact single-match guard
@@ -165,17 +165,18 @@ export class TopicsView extends SearchableView {
   ): Promise<void> {
     await this.clickCreateTopic();
 
-    const topicNameInput = new InputBox(this.page);
+    const title = "Create a new topic";
+    const topicNameInput = new InputBox(this.page, title, { prompt: "New topic name" });
     await expect(topicNameInput.input).toBeVisible();
     await topicNameInput.input.fill(topicName);
     await topicNameInput.confirm();
 
-    const partitionsInput = new InputBox(this.page);
+    const partitionsInput = new InputBox(this.page, title, { prompt: "Enter partition count" });
     await expect(partitionsInput.input).toBeVisible();
     await partitionsInput.input.fill(numPartitions.toString());
     await partitionsInput.confirm();
 
-    const replicationInput = new InputBox(this.page);
+    const replicationInput = new InputBox(this.page, title, { prompt: "Enter replication factor" });
     await expect(replicationInput.input).toBeVisible();
     await replicationInput.input.fill(replicationFactor.toString());
     await replicationInput.confirm();
@@ -193,7 +194,10 @@ export class TopicsView extends SearchableView {
     const topicItem = await this.getTopicItem(topicName);
     await topicItem.rightClickContextMenuAction("Delete Topic");
 
-    const deletionConfirmationBox = new InputBox(this.page);
+    const deletionConfirmationBox = new InputBox(
+      this.page,
+      "Are you sure you want to delete the topic",
+    );
     await expect(deletionConfirmationBox.input).toBeVisible();
     await deletionConfirmationBox.input.fill(topicName);
     await deletionConfirmationBox.confirm();

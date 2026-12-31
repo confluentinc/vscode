@@ -1,6 +1,7 @@
 import type { ElectronApplication, Locator, Page, TestInfo } from "@playwright/test";
 import { chromium, expect } from "@playwright/test";
 import { stubMultipleDialogs } from "electron-playwright-helpers";
+import { execFileSync } from "child_process";
 import { readFile, unlink } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -19,6 +20,13 @@ import { executeVSCodeCommand } from "./commands";
 
 export const CCLOUD_SIGNIN_URL_PATH = join(tmpdir(), "vscode-e2e-ccloud-signin-url.txt");
 export const NOT_CONNECTED_TEXT = "(No connection)";
+
+/**
+ * The extension's default Docker socket (see `src/docker/configs.ts`). The `docker` CLI may use a
+ * different one, based on its current context.
+ */
+const DOCKER_HOST =
+  process.platform === "win32" ? "npipe:////./pipe/docker_engine" : "unix:///var/run/docker.sock";
 
 /**
  * Creates a CCloud connection by logging in to Confluent Cloud from the sidebar auth flow,
@@ -127,7 +135,9 @@ export async function setupCCloudConnection(
   // we saw an "Authentication Complete" message in the browser, so the sidecar should have done its
   // own callback handling to update the CCloud connection to a fully authenticated state.
   await executeVSCodeCommand(page, "confluent.handleUri");
-  const uriInputBox = new InputBox(page);
+  const uriInputBox = new InputBox(page, undefined, {
+    placeholder: `${URI_SCHEME}://confluentinc.vscode-confluent/path`,
+  });
   await expect(uriInputBox.locator).toBeVisible();
   await uriInputBox.input.fill(
     `${URI_SCHEME}://confluentinc.vscode-confluent/authCallback?success=true`,
@@ -244,10 +254,10 @@ export async function setupLocalConnection(
   await expect(resourcesView.localItem).toBeVisible();
 
   const localItem = new LocalConnectionItem(page, resourcesView.localItem);
-  const isExpanded = await resourcesView.localItem.getAttribute("aria-expanded");
-
-  if (isExpanded === "true") {
-    // container(s) already running - at least local Kafka should be available
+  // the local item looks the same when nothing is running as it does before the extension has found
+  // the running containers, so ask Docker instead of checking the item
+  if (isLocalKafkaContainerRunning()) {
+    await expect(localItem.locator).toHaveAttribute("aria-expanded", "true");
     await expect(resourcesView.localKafkaClusters).not.toHaveCount(0);
 
     if (options.schemaRegistry) {
@@ -271,6 +281,24 @@ export async function setupLocalConnection(
   return result;
 }
 
+/** Whether Docker is running a Kafka broker container that was created by the extension. */
+function isLocalKafkaContainerRunning(): boolean {
+  const names = execFileSync(
+    "docker",
+    [
+      "--host",
+      DOCKER_HOST,
+      "ps",
+      "--filter",
+      "name=vscode-confluent-local-broker",
+      "--format",
+      "{{.Names}}",
+    ],
+    { encoding: "utf8", timeout: 10_000 },
+  );
+  return names.trim().length > 0;
+}
+
 export async function setupLocalKafka(page: Page) {
   const resourcesView = new ResourcesView(page);
   await expect(resourcesView.localItem).toBeVisible();
@@ -279,7 +307,7 @@ export async function setupLocalKafka(page: Page) {
   await localItem.clickStartResources();
 
   // multi-select quickpick to select which resources to start
-  const containerQuickpick = new Quickpick(page);
+  const containerQuickpick = new Quickpick(page, "Local Resources to Start");
   await expect(containerQuickpick.locator).toBeVisible();
   // local Kafka should be checked by default - if not, we'll fail the expect below
   await containerQuickpick.confirm();
@@ -293,7 +321,8 @@ export async function setupLocalKafka(page: Page) {
   try {
     await expect(progressNotifications).toHaveCount(1, { timeout: 5000 });
     // wait up to 5s for the broker input to appear, then accept the default if present
-    const brokerInput = new InputBox(page);
+    const brokerInput = new InputBox(page, "Start Confluent Local");
+    await expect(brokerInput.locator).toBeVisible({ timeout: 5000 });
     await brokerInput.confirm(); // accept the default of 1 broker/container
   } catch {
     // broker input did not appear within 5s — continue without confirming
@@ -312,7 +341,7 @@ export async function setupLocalSchemaRegistry(page: Page) {
   await localItem.clickStartResources();
 
   // multi-select quickpick to select which resources to start
-  const containerQuickpick = new Quickpick(page);
+  const containerQuickpick = new Quickpick(page, "Local Resources to Start");
   await expect(containerQuickpick.locator).toBeVisible();
   await containerQuickpick.selectItemByText("Schema Registry");
   await containerQuickpick.confirm();
