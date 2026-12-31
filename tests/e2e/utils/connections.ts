@@ -135,7 +135,9 @@ export async function setupCCloudConnection(
   // we saw an "Authentication Complete" message in the browser, so the sidecar should have done its
   // own callback handling to update the CCloud connection to a fully authenticated state.
   await executeVSCodeCommand(page, "confluent.handleUri");
-  const uriInputBox = new InputBox(page);
+  const uriInputBox = new InputBox(page, undefined, {
+    placeholder: `${URI_SCHEME}://confluentinc.vscode-confluent/path`,
+  });
   await expect(uriInputBox.locator).toBeVisible();
   await uriInputBox.input.fill(
     `${URI_SCHEME}://confluentinc.vscode-confluent/authCallback?success=true`,
@@ -319,7 +321,8 @@ export async function setupLocalKafka(page: Page) {
   try {
     await expect(progressNotifications).toHaveCount(1, { timeout: 5000 });
     // wait up to 5s for the broker input to appear, then accept the default if present
-    const brokerInput = new InputBox(page);
+    const brokerInput = new InputBox(page, "Start Confluent Local");
+    await expect(brokerInput.locator).toBeVisible({ timeout: 5000 });
     await brokerInput.confirm(); // accept the default of 1 broker/container
   } catch {
     // broker input did not appear within 5s — continue without confirming
