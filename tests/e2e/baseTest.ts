@@ -1,3 +1,5 @@
+import type { ChildProcess } from "child_process";
+import { subscribe } from "diagnostics_channel";
 import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
 import { _electron as electron, expect, test as testBase } from "@playwright/test";
 import archiver from "archiver";
@@ -553,6 +555,9 @@ type NodeProcessWithGetActiveHandles = NodeJS.Process & {
  * worker teardown to complete.
  */
 async function shutdownElectronApp(electronApp: ElectronApplication): Promise<void> {
+  // Playwright no longer provides this once the app has closed
+  const electronProcess = electronApp.process();
+
   // 1) wait for close() to complete, but with a short timeout
   let timeout: NodeJS.Timeout | undefined;
   try {
@@ -572,8 +577,7 @@ async function shutdownElectronApp(electronApp: ElectronApplication): Promise<vo
 
   // 2) check if the Electron process is still running, and force kill if so
   try {
-    const proc = electronApp.process();
-    const pid = proc?.pid;
+    const pid = electronProcess.pid;
     if (pid && pid > 1) {
       process.kill(pid, 0); // status check
       console.warn("Electron still running after close(), force killing process group...");
@@ -583,7 +587,11 @@ async function shutdownElectronApp(electronApp: ElectronApplication): Promise<vo
     // process no longer exists, no action needed
   }
 
-  // 3) unref any remaining handles to allow the worker teardown to complete cleanly
+  // 3) close our end of the app's output pipes, since a process it started can outlive it and hold
+  // them open, and Playwright waits for them to close when it stops the worker
+  electronProcess.stdio.forEach((stream) => stream?.destroy());
+
+  // 4) unref any remaining handles to allow the worker teardown to complete cleanly
   try {
     const handles = (process as NodeProcessWithGetActiveHandles)._getActiveHandles?.() || [];
     let unrefdHandles = 0;
@@ -598,10 +606,44 @@ async function shutdownElectronApp(electronApp: ElectronApplication): Promise<vo
         }
       }
     });
+    // the loop above also unrefs the IPC channel to the Playwright runner, and without it an idle
+    // worker exits with code 0 before the runner can send it the next spec file
+    process.channel?.ref();
+    if (process.platform === "linux") {
+      setInterval(reportStartedProcesses, 20_000).unref();
+    }
     if (DEBUG_LOGGING_ENABLED && handles.length) {
       console.debug(`Unreferenced ${unrefdHandles}/${handles.length} handle(s)`);
     }
   } catch {
     // ignore errors during unref since we can't do much about them
   }
+}
+
+// TEMPORARY: report what keeps a finished worker from exiting on Linux CI; to be removed
+const startedProcesses: ChildProcess[] = [];
+
+function describeProcess(child: ChildProcess): string {
+  let state = "gone";
+  try {
+    state = readFileSync(`/proc/${child.pid}/status`, "utf-8").match(/State:\s+(.*)/)?.[1] ?? "?";
+  } catch {
+    // process no longer exists
+  }
+  const pipes = child.stdio.map((s) => (s ? (s.destroyed ? "closed" : "OPEN") : "-")).join(",");
+  const name = path.basename(child.spawnfile);
+  return `${name} pid=${child.pid} exit=${child.exitCode}/${child.signalCode} os=${state} pipes=${pipes} closeListeners=${child.listenerCount("close")}`;
+}
+
+function reportStartedProcesses(): void {
+  const active = process.getActiveResourcesInfo().join(",");
+  console.log(
+    `[worker-exit] active=${active}\n  ${startedProcesses.map(describeProcess).join("\n  ")}`,
+  );
+}
+
+if (process.platform === "linux") {
+  subscribe("child_process", (message) => {
+    startedProcesses.push((message as { process: ChildProcess }).process);
+  });
 }
