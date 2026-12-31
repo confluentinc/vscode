@@ -1,3 +1,5 @@
+import type { ChildProcess } from "child_process";
+import { subscribe } from "diagnostics_channel";
 import type { ElectronApplication, Page, TestInfo } from "@playwright/test";
 import { _electron as electron, expect, test as testBase } from "@playwright/test";
 import archiver from "archiver";
@@ -607,10 +609,41 @@ async function shutdownElectronApp(electronApp: ElectronApplication): Promise<vo
     // the loop above also unrefs the IPC channel to the Playwright runner, and without it an idle
     // worker exits with code 0 before the runner can send it the next spec file
     process.channel?.ref();
+    if (process.platform === "linux") {
+      setInterval(reportStartedProcesses, 20_000).unref();
+    }
     if (DEBUG_LOGGING_ENABLED && handles.length) {
       console.debug(`Unreferenced ${unrefdHandles}/${handles.length} handle(s)`);
     }
   } catch {
     // ignore errors during unref since we can't do much about them
   }
+}
+
+// TEMPORARY: report what keeps a finished worker from exiting on Linux CI; to be removed
+const startedProcesses: ChildProcess[] = [];
+
+function describeProcess(child: ChildProcess): string {
+  let state = "gone";
+  try {
+    state = readFileSync(`/proc/${child.pid}/status`, "utf-8").match(/State:\s+(.*)/)?.[1] ?? "?";
+  } catch {
+    // process no longer exists
+  }
+  const pipes = child.stdio.map((s) => (s ? (s.destroyed ? "closed" : "OPEN") : "-")).join(",");
+  const name = path.basename(child.spawnfile);
+  return `${name} pid=${child.pid} exit=${child.exitCode}/${child.signalCode} os=${state} pipes=${pipes} closeListeners=${child.listenerCount("close")}`;
+}
+
+function reportStartedProcesses(): void {
+  const active = process.getActiveResourcesInfo().join(",");
+  console.log(
+    `[worker-exit] active=${active}\n  ${startedProcesses.map(describeProcess).join("\n  ")}`,
+  );
+}
+
+if (process.platform === "linux") {
+  subscribe("child_process", (message) => {
+    startedProcesses.push((message as { process: ChildProcess }).process);
+  });
 }
