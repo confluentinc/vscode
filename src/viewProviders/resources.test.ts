@@ -1079,7 +1079,7 @@ describe("viewProviders/resources.ts", () => {
         sinon.assert.notCalled(providerLoadAndStoreConnectionStub);
 
         // should have only repainted the existing row
-        sinon.assert.calledOnceWithExactly(providerRepaintStub, existingRow);
+        sinon.assert.calledOnceWithExactly(providerRepaintStub, [existingRow]);
       });
 
       describe("repainting updated connections that are already in the view", () => {
@@ -1090,6 +1090,7 @@ describe("viewProviders/resources.ts", () => {
         let alphaName: string;
         let alphaConnected: boolean;
         let betaUsable: boolean;
+        let betaConnected: boolean;
 
         beforeEach(() => {
           const loaders = [new DirectResourceLoader(alphaId), new DirectResourceLoader(betaId)];
@@ -1104,7 +1105,8 @@ describe("viewProviders/resources.ts", () => {
           sandbox.stub(betaRow, "usable").get(() => betaUsable);
           alphaConnected = true;
           sandbox.stub(alphaRow, "connected").get(() => alphaConnected);
-          sandbox.stub(betaRow, "connected").get(() => true);
+          betaConnected = true;
+          sandbox.stub(betaRow, "connected").get(() => betaConnected);
           for (const row of [alphaRow, betaRow]) {
             row.environments.push(TEST_DIRECT_ENVIRONMENT);
             sandbox.stub(row, "refresh").resolves();
@@ -1120,9 +1122,7 @@ describe("viewProviders/resources.ts", () => {
 
           await provider["reconcileDirectConnections"]();
 
-          sinon.assert.calledTwice(providerRepaintStub);
-          sinon.assert.calledWithExactly(providerRepaintStub, alphaRow);
-          sinon.assert.calledWithExactly(providerRepaintStub, betaRow);
+          sinon.assert.calledOnceWithExactly(providerRepaintStub, [alphaRow, betaRow]);
         });
 
         it("should repaint the whole view when a rename changes the row order", async () => {
@@ -1157,6 +1157,41 @@ describe("viewProviders/resources.ts", () => {
           await provider.refreshConnection(alphaId);
 
           sinon.assert.calledOnceWithExactly(providerRepaintStub);
+        });
+
+        it("should show a row again after a refresh loads its missing environment", async () => {
+          betaUsable = false;
+          betaConnected = false;
+          await provider.refreshConnection(betaId);
+          const rowsWithoutBeta = provider.getChildren(undefined);
+          providerRepaintStub.resetHistory();
+          betaUsable = true;
+          betaConnected = true;
+
+          await provider.refreshConnection(betaId);
+
+          assert.deepStrictEqual(rowsWithoutBeta, [alphaRow]);
+          sinon.assert.calledOnceWithExactly(providerRepaintStub);
+        });
+
+        it("should repaint the whole view when refreshing a disconnected row makes it unusable", async () => {
+          betaConnected = false;
+          provider.getChildren(undefined).forEach((row) => provider.getTreeItem(row));
+          betaUsable = false;
+
+          await provider.refreshConnection(betaId);
+
+          sinon.assert.calledOnceWithExactly(providerRepaintStub);
+        });
+
+        it("should not repaint the whole view again while a row's environment is still missing", async () => {
+          betaUsable = false;
+          betaConnected = false;
+          provider.getChildren(undefined);
+
+          await provider.refreshConnection(betaId);
+
+          sinon.assert.calledOnceWithExactly(providerRepaintStub, betaRow);
         });
 
         it("should only repaint the refreshed row when its connected state is the same", async () => {
@@ -1210,6 +1245,25 @@ describe("viewProviders/resources.ts", () => {
         sinon.assert.calledOnce(onDidChangeTreeDataFireStub);
         sinon.assert.calledWithExactly(onDidChangeTreeDataFireStub, connectionRow);
         sinon.assert.calledOnce(updateEnvironmentContextValuesStub);
+      });
+
+      it("should only update the context values once when repainting multiple rows", () => {
+        const rows = ["alpha", "beta"].map(
+          (id) => new DirectConnectionRow(new DirectResourceLoader(id as ConnectionId)),
+        );
+
+        provider["repaint"](rows);
+
+        sinon.assert.calledTwice(onDidChangeTreeDataFireStub);
+        sinon.assert.calledWithExactly(onDidChangeTreeDataFireStub, rows[0]);
+        sinon.assert.calledWithExactly(onDidChangeTreeDataFireStub, rows[1]);
+        sinon.assert.calledOnce(updateEnvironmentContextValuesStub);
+      });
+
+      it("should not repaint anything when there are no rows to repaint", () => {
+        provider["repaint"]([]);
+
+        sinon.assert.notCalled(onDidChangeTreeDataFireStub);
       });
     });
 

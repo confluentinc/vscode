@@ -514,9 +514,14 @@ export class ResourceViewProvider
       await connectionRow.refresh(deepRefresh);
 
       this.logger.debug("Connection row for refreshed, signaling row repaint.", { connectionId });
+      const isDisplayed = this.displayedConnectionIds.includes(connectionId);
       const displayedId = this.displayedTreeItemIds.get(connectionId);
-      if (displayedId && displayedId !== connectionRow.treeItemId) {
+      if (
+        // only a toplevel repaint can add or remove a row
+        connectionRow.usable !== isDisplayed ||
         // VS Code can skip a toplevel row whose ID changed if other rows are repainted with it
+        (isDisplayed && displayedId && displayedId !== connectionRow.treeItemId)
+      ) {
         this.repaint();
       } else {
         this.repaint(connectionRow);
@@ -683,7 +688,7 @@ export class ResourceViewProvider
         this.repaint();
       } else {
         this.logger.debug("Repainting updated rows after reconciling direct connections");
-        existingUnchangedRows.forEach((row) => this.repaint(row));
+        this.repaint(existingUnchangedRows);
       }
     });
   }
@@ -707,12 +712,16 @@ export class ResourceViewProvider
   }
 
   /**
-   * Repaint this node in the treeview. Pass nothing if wanting a toplevel repaint.
+   * Repaint one or more nodes in the treeview. Pass nothing if wanting a toplevel repaint.
    * Also reevaluates some global context values based on the data
    * we have across all of our ConnectionRow instances after the repaint.
    */
-  repaint(object: ResourceViewProviderData | undefined = undefined): void {
-    this._onDidChangeTreeData.fire(object);
+  repaint(
+    objects: ResourceViewProviderData | ResourceViewProviderData[] | undefined = undefined,
+  ): void {
+    for (const object of Array.isArray(objects) ? objects : [objects]) {
+      this._onDidChangeTreeData.fire(object);
+    }
 
     // And since some view data has changed, reevaluate context values
     // that depend on the whole set of environments we have.
