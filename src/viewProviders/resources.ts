@@ -161,6 +161,14 @@ export abstract class ConnectionRow<ET extends ConcreteEnvironment, LT extends R
    **/
   abstract get children(): ConnectionRowChildren[];
 
+  /**
+   * ID of this row's TreeItem. It must change based on the connection state, so that the tree view
+   * will honor auto-expanded state when we have children. Ugh.
+   */
+  get treeItemId(): string {
+    return this.connected ? `${this.connectionId}-connected` : this.connectionId;
+  }
+
   /** Convert this ConnectionRow into a TreeItem. */
   getTreeItem(): TreeItem {
     const item = new TreeItem(this.name);
@@ -171,9 +179,7 @@ export abstract class ConnectionRow<ET extends ConcreteEnvironment, LT extends R
 
     const connectedTrailer = this.connected ? "-connected" : "";
     item.contextValue = this.baseContextValue + connectedTrailer;
-    // The id must change based on the connection state, so that the tree view will
-    // honor auto-expanded state when we have children. Ugh.
-    item.id = this.connectionId + connectedTrailer;
+    item.id = this.treeItemId;
 
     item.iconPath = this.iconPath;
     item.description = this.status;
@@ -488,6 +494,12 @@ export class ResourceViewProvider
 
   private readonly connections: Map<ConnectionId, AnyConnectionRow> = new Map();
 
+  /** Connection IDs of the toplevel rows last returned to VS Code, in display order. */
+  private displayedConnectionIds: ConnectionId[] = [];
+
+  /** {@link TreeItem} IDs last returned to VS Code for each toplevel row. */
+  private readonly displayedTreeItemIds: Map<ConnectionId, string> = new Map();
+
   public async refreshConnection(connectionId: ConnectionId, deepRefresh = true): Promise<void> {
     await this.withProgress("Refreshing connection ...", async () => {
       this.logger.debug("Refreshing connection", { connectionId });
@@ -502,7 +514,18 @@ export class ResourceViewProvider
       await connectionRow.refresh(deepRefresh);
 
       this.logger.debug("Connection row for refreshed, signaling row repaint.", { connectionId });
-      this.repaint(connectionRow);
+      const isDisplayed = this.displayedConnectionIds.includes(connectionId);
+      const displayedId = this.displayedTreeItemIds.get(connectionId);
+      if (
+        // only a toplevel repaint can add or remove a row
+        connectionRow.usable !== isDisplayed ||
+        // VS Code can skip a toplevel row whose ID changed if other rows are repainted with it
+        (isDisplayed && displayedId && displayedId !== connectionRow.treeItemId)
+      ) {
+        this.repaint();
+      } else {
+        this.repaint(connectionRow);
+      }
     });
   }
 
@@ -560,7 +583,8 @@ export class ResourceViewProvider
    * Reconcile the direct connections within this.connections with authoritative
    * list from ResourceLoader.directLoaders().
    * This will either insert or remove DirectConnectionRow instances
-   * from this.connections map, and then repaint the view to reflect the changes.
+   * from this.connections map, and then repaint the view (or only the updated rows, if the toplevel
+   * rows and their order are unchanged) to reflect the changes.
    */
   private async reconcileDirectConnections(): Promise<void> {
     await this.withProgress("Synchronizing direct connections ...", async () => {
@@ -619,6 +643,7 @@ export class ResourceViewProvider
             connectionId: row.connectionId,
           });
           this.connections.delete(row.connectionId);
+          this.displayedTreeItemIds.delete(row.connectionId);
         }
       }
 
@@ -651,19 +676,52 @@ export class ResourceViewProvider
         await Promise.all(loadAndStorePromises);
       }
 
-      // Finally, repaint the view to reflect the changes.
-      this.logger.debug("Repainting view after reconciling direct connections");
-      this.repaint();
+      // Finally, repaint to reflect the changes. A toplevel repaint makes VS Code forget every row
+      // until it asks for them again, and any action clicked in that gap gets `undefined` instead of
+      // its row, so only do that if the toplevel rows need to change.
+      if (
+        newDirectLoaders.length > 0 ||
+        removedDirectLoaders.length > 0 ||
+        this.toplevelRowsChanged()
+      ) {
+        this.logger.debug("Repainting view after reconciling direct connections");
+        this.repaint();
+      } else {
+        this.logger.debug("Repainting updated rows after reconciling direct connections");
+        this.repaint(existingUnchangedRows);
+      }
     });
   }
 
+  /** Whether the toplevel rows, their order, or their tree item IDs may differ from the view's. */
+  private toplevelRowsChanged(): boolean {
+    if (this.itemSearchString) {
+      // updated rows may start or stop matching the search
+      return true;
+    }
+    const rows = this.getToplevelChildren();
+    return (
+      rows.length !== this.displayedConnectionIds.length ||
+      rows.some(
+        (row, index) =>
+          row.connectionId !== this.displayedConnectionIds[index] ||
+          // VS Code can skip a toplevel row whose ID changed if other rows are repainted with it
+          row.treeItemId !== this.displayedTreeItemIds.get(row.connectionId),
+      )
+    );
+  }
+
   /**
-   * Repaint this node in the treeview. Pass nothing if wanting a toplevel repaint.
+   * Repaint one or more nodes in the treeview. Pass nothing if wanting a toplevel repaint.
    * Also reevaluates some global context values based on the data
    * we have across all of our ConnectionRow instances after the repaint.
    */
-  repaint(object: ResourceViewProviderData | undefined = undefined): void {
-    this._onDidChangeTreeData.fire(object);
+  repaint(
+    objects: ResourceViewProviderData | ResourceViewProviderData[] | undefined = undefined,
+  ): void {
+    for (const object of Array.isArray(objects) ? objects : [objects]) {
+      this._onDidChangeTreeData.fire(object);
+    }
 
     // And since some view data has changed, reevaluate context values
     // that depend on the whole set of environments we have.
@@ -742,7 +800,9 @@ export class ResourceViewProvider
         // but we have no children at this time. Let remain empty.
       } else {
         // otherwise we have some connection rows, and they are the requested children.
-        children = this.getToplevelChildren();
+        const connectionRows = this.getToplevelChildren();
+        this.displayedConnectionIds = connectionRows.map((row) => row.connectionId);
+        children = connectionRows;
       }
     } else if (element instanceof ConnectionRow) {
       // Defer to the ConnectionRow implementation to determine direct children.
@@ -774,6 +834,7 @@ export class ResourceViewProvider
     let treeItem: TreeItem;
     if (element instanceof ConnectionRow) {
       treeItem = element.getTreeItem();
+      this.displayedTreeItemIds.set(element.connectionId, element.treeItemId);
     } else if (element instanceof Environment) {
       treeItem = new EnvironmentTreeItem(element);
     } else if (element instanceof KafkaCluster) {
