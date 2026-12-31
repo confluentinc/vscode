@@ -384,8 +384,8 @@ export class FlinkDatabaseView extends SearchableView {
     await expect(environmentItem).toBeVisible();
     await environmentItem.click();
 
-    await expect(quickpick.locator).toBeVisible();
-    await quickpick.selectItemByText(CCLOUD_ENVIRONMENT_NAME, { exact: true });
+    const environmentQuickpick = new Quickpick(this.page, "Select an environment");
+    await environmentQuickpick.selectItemByText(CCLOUD_ENVIRONMENT_NAME, { exact: true });
 
     // Step 2: Select Cloud Provider & Region
     await expect(quickpick.locator).toBeVisible();
@@ -395,12 +395,13 @@ export class FlinkDatabaseView extends SearchableView {
     await expect(cloudRegionItem).toBeVisible();
     await cloudRegionItem.click();
 
-    await expect(quickpick.locator).toBeVisible();
-    await expect(quickpick.items).not.toHaveCount(0);
+    const regionQuickpick = new Quickpick(this.page, "Select a region containing a Flink database");
+    await expect(regionQuickpick.locator).toBeVisible();
+    await expect(regionQuickpick.items).not.toHaveCount(0);
     const provider: string = providerRegion ? providerRegion.split("/")[0] : "";
     const providerRegionItem = providerRegion
-      ? quickpick.items.filter({ hasText: provider }).first()
-      : quickpick.items.first();
+      ? regionQuickpick.items.filter({ hasText: provider }).first()
+      : regionQuickpick.items.first();
     await providerRegionItem.click();
 
     // Step 3 (JAR file) should already be completed
