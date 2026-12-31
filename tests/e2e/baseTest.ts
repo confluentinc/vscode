@@ -553,6 +553,9 @@ type NodeProcessWithGetActiveHandles = NodeJS.Process & {
  * worker teardown to complete.
  */
 async function shutdownElectronApp(electronApp: ElectronApplication): Promise<void> {
+  // Playwright no longer provides this once the app has closed
+  const electronProcess = electronApp.process();
+
   // 1) wait for close() to complete, but with a short timeout
   let timeout: NodeJS.Timeout | undefined;
   try {
@@ -572,8 +575,7 @@ async function shutdownElectronApp(electronApp: ElectronApplication): Promise<vo
 
   // 2) check if the Electron process is still running, and force kill if so
   try {
-    const proc = electronApp.process();
-    const pid = proc?.pid;
+    const pid = electronProcess.pid;
     if (pid && pid > 1) {
       process.kill(pid, 0); // status check
       console.warn("Electron still running after close(), force killing process group...");
@@ -583,7 +585,11 @@ async function shutdownElectronApp(electronApp: ElectronApplication): Promise<vo
     // process no longer exists, no action needed
   }
 
-  // 3) unref any remaining handles to allow the worker teardown to complete cleanly
+  // 3) close our end of the app's output pipes, since a process it started can outlive it and hold
+  // them open, and Playwright waits for them to close when it stops the worker
+  electronProcess.stdio.forEach((stream) => stream?.destroy());
+
+  // 4) unref any remaining handles to allow the worker teardown to complete cleanly
   try {
     const handles = (process as NodeProcessWithGetActiveHandles)._getActiveHandles?.() || [];
     let unrefdHandles = 0;
