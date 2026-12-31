@@ -90,9 +90,9 @@ import type { FlinkUdf } from "../models/flinkUDF";
 import * as notifications from "../notifications";
 import * as connections from "../sidecar/connections";
 import { CCLOUD_CONNECTION_UPDATE_TIMEOUT_MS } from "../sidecar/constants";
-import { SidecarRequestTimeoutError } from "../sidecar/errors";
 import * as watcher from "../sidecar/connections/watcher";
 import { WorkspaceStorageKeys } from "../storage/constants";
+import { RequestTimeoutError } from "../utils/timing";
 import {
   CCloudResourceLoader,
   loadArtifactsForProviderRegion,
@@ -2282,7 +2282,7 @@ describe("CCloudResourceLoader", () => {
       });
       showInformationMessageStub.resolves("Switch Organization");
       tryToUpdateConnectionStub.rejects(
-        new SidecarRequestTimeoutError(
+        new RequestTimeoutError(
           "Request to the sidecar",
           CCLOUD_CONNECTION_UPDATE_TIMEOUT_MS,
           new Error("timeout"),
