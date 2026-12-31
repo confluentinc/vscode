@@ -55,6 +55,23 @@ export function isResponseErrorWithStatus(
   return isResponseError(error) && error.response.status === statusCode;
 }
 
+/**
+ * Was this a 404 from the sidecar itself because it has no such connection (e.g. after signing out
+ * of CCloud), rather than one passed through for a missing resource?
+ */
+export async function isConnectionNotFoundError(error: unknown): Promise<boolean> {
+  if (!isResponseErrorWithStatus(error, 404)) {
+    return false;
+  }
+  try {
+    const body = await extractResponseBody(error);
+    return /^Connection id=.* not found$/.test(body?.title ?? "");
+  } catch {
+    // an unreadable body can't be identified, so treat it like any other 404
+    return false;
+  }
+}
+
 /** HTTP statuses where repeating the same request after a short delay may succeed. */
 const TRANSIENT_RESPONSE_STATUSES = new Set([429, 500, 502, 503, 504]);
 

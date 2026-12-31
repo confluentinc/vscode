@@ -16,11 +16,13 @@ import {
   GetSqlv1StatementResult200ResponseKindEnum,
 } from "../clients/flinkSql";
 import * as messageUtils from "../documentProviders/message";
+import * as errors from "../errors";
 import {
   FlinkSnapshotMode,
   flinkSnapshotModeDescription,
   FlinkStatement,
   Phase,
+  TERMINAL_PHASES,
 } from "../models/flinkStatement";
 import type { WebviewStorage } from "../webview/comms/comms";
 import type {
@@ -240,6 +242,14 @@ describe("FlinkStatementResultsViewModel and FlinkStatementResultsManager", () =
     await hasResults(10);
   });
 
+  it("should notify the UI when the visible columns change", () => {
+    ctx.notifyUIStub.resetHistory();
+
+    ctx.manager.handleMessage("SetVisibleColumns", { visibleColumns: ["tempf"] });
+
+    sinon.assert.calledOnce(ctx.notifyUIStub);
+  });
+
   it("should filter and then paginate results based on search query", async () => {
     await vm.toggleColumnVisibility(0);
     await eventually(() => assert.deepEqual(vm.visibleColumns(), ["tempf"]));
@@ -363,6 +373,112 @@ describe("FlinkStatementResultsViewModel and FlinkStatementResultsManager", () =
     });
   });
 
+  describe("statement status refresh", () => {
+    /** Copy of the shared mock statement, moved to the given phase. */
+    function statementInPhase(phase: Phase): FlinkStatement {
+      return new FlinkStatement({ ...statement, status: { ...statement.status, phase } });
+    }
+
+    const stopCases: { description: string; refreshed: FlinkStatement | null }[] = [
+      ...TERMINAL_PHASES.map((phase) => ({
+        description: `reaches the terminal ${phase} phase`,
+        refreshed: statementInPhase(phase),
+      })),
+      // refreshFlinkStatement() maps a 404 to null
+      { description: "no longer exists (404)", refreshed: null },
+    ];
+
+    for (const { description, refreshed } of stopCases) {
+      it(`should stop refreshing the statement once it ${description}`, async () => {
+        assert.ok(ctx.manager["_statementRefreshInterval"]);
+        ctx.refreshFlinkStatementStub.resolves(refreshed);
+
+        await ctx.manager["refreshStatement"]();
+
+        assert.strictEqual(ctx.manager["_statementRefreshInterval"], undefined);
+      });
+    }
+
+    it("should keep refreshing a statement that is still running", async () => {
+      assert.ok(ctx.manager["_statementRefreshInterval"]);
+      ctx.refreshFlinkStatementStub.resolves(statementInPhase(Phase.RUNNING));
+
+      await ctx.manager["refreshStatement"]();
+
+      assert.ok(ctx.manager["_statementRefreshInterval"]);
+    });
+
+    it("should skip refreshing while signed out of CCloud and resume after signing in", async () => {
+      ctx.hasCCloudAuthSessionStub.returns(false);
+      ctx.refreshFlinkStatementStub.resetHistory();
+
+      await ctx.manager["refreshStatement"]();
+
+      sinon.assert.notCalled(ctx.refreshFlinkStatementStub);
+      assert.ok(ctx.manager["_statementRefreshInterval"]);
+
+      ctx.hasCCloudAuthSessionStub.returns(true);
+      await ctx.manager["refreshStatement"]();
+
+      sinon.assert.calledOnce(ctx.refreshFlinkStatementStub);
+    });
+
+    it("should log a failed refresh with logError() and keep refreshing", async () => {
+      assert.ok(ctx.manager["_statementRefreshInterval"]);
+      const logErrorStub = sandbox.stub(errors, "logError");
+      const refreshError = new Error("sidecar unavailable");
+      ctx.refreshFlinkStatementStub.rejects(refreshError);
+
+      await ctx.manager["refreshStatement"]();
+
+      sinon.assert.calledWith(logErrorStub, refreshError);
+      assert.ok(ctx.manager["_statementRefreshInterval"]);
+    });
+
+    it("should skip a refresh while the previous one is still in flight", async () => {
+      let resolveRefresh!: (refreshed: FlinkStatement) => void;
+      ctx.refreshFlinkStatementStub.returns(
+        new Promise<FlinkStatement>((resolve) => (resolveRefresh = resolve)),
+      );
+      const firstRefresh = ctx.manager["refreshStatement"]();
+
+      const secondRefresh = ctx.manager["refreshStatement"]();
+      resolveRefresh(statementInPhase(Phase.RUNNING));
+      await Promise.all([firstRefresh, secondRefresh]);
+
+      sinon.assert.calledOnce(ctx.refreshFlinkStatementStub);
+    });
+
+    it("should log only the first failure in a run of failed refreshes", async () => {
+      const logErrorStub = sandbox.stub(errors, "logError");
+      ctx.refreshFlinkStatementStub.rejects(new Error("sidecar unavailable"));
+
+      await ctx.manager["refreshStatement"]();
+      await ctx.manager["refreshStatement"]();
+      ctx.refreshFlinkStatementStub.resolves(statementInPhase(Phase.RUNNING));
+      await ctx.manager["refreshStatement"]();
+      ctx.refreshFlinkStatementStub.rejects(new Error("sidecar unavailable again"));
+      await ctx.manager["refreshStatement"]();
+
+      sinon.assert.calledTwice(logErrorStub);
+    });
+
+    it("should ignore a refresh that resolves after refreshing has stopped", async () => {
+      const statementBefore: FlinkStatement = ctx.manager["statement"];
+      let resolveRefresh!: (refreshed: FlinkStatement) => void;
+      ctx.refreshFlinkStatementStub.returns(
+        new Promise<FlinkStatement>((resolve) => (resolveRefresh = resolve)),
+      );
+      const inFlightRefresh = ctx.manager["refreshStatement"]();
+
+      ctx.manager.dispose();
+      resolveRefresh(statementInPhase(Phase.RUNNING));
+      await inFlightRefresh;
+
+      assert.strictEqual(ctx.manager["statement"], statementBefore);
+    });
+  });
+
   it("should handle non-409 errors in StopStatement immediately", async () => {
     ctx.flinkSqlStatementsApi.updateSqlv1Statement.rejects(
       createResponseError(500, "Server Error", "{}"),
@@ -371,6 +487,20 @@ describe("FlinkStatementResultsViewModel and FlinkStatementResultsManager", () =
     await vm.stopStatement();
 
     assert.equal(ctx.flinkSqlStatementsApi.updateSqlv1Statement.callCount, 1);
+  });
+
+  it("should notify the UI when stopping the statement fails", async () => {
+    // stop both timers so only the failed stop can notify
+    ctx.manager.dispose();
+    ctx.flinkSqlStatementsApi.updateSqlv1Statement.rejects(
+      createResponseError(500, "Server Error", "{}"),
+    );
+    let errorWhenNotified: { message: string } | null = null;
+    ctx.notifyUIStub.callsFake(() => (errorWhenNotified = ctx.manager["_latestError"]()));
+
+    await ctx.manager["stopStatement"]();
+
+    assert.deepStrictEqual(errorWhenNotified, { message: "Failed to stop Flink statement" });
   });
 
   describe("with fetchResults not running in a setInterval", () => {

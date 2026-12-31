@@ -26,6 +26,7 @@ import {
 } from "../models/flinkStatement";
 import { showErrorNotificationWithButtons } from "../notifications";
 import type { SidecarHandle } from "../sidecar";
+import { hasCCloudAuthSession } from "../sidecar/connections/ccloud";
 import type { ViewMode } from "./flinkStatementResultColumns";
 import type { StatementResultsRow } from "./flinkStatementResults";
 import { parseResults } from "./flinkStatementResults";
@@ -200,6 +201,8 @@ export class FlinkStatementResultsManager {
   private readonly _filteredResults: Signal<any[]>;
   private _fetchCount = 0;
   private _statementRefreshInterval: NodeJS.Timeout | undefined;
+  private _statementRefreshInFlight = false;
+  private _statementRefreshFailing = false;
   private readonly _viewMode: Signal<ViewMode>;
 
   private readonly _flinkStatementResultsSqlApi: StatementResultsSqlV1Api;
@@ -258,10 +261,52 @@ export class FlinkStatementResultsManager {
   }
 
   private async refreshStatement() {
-    const refreshedStatement = await this.resourceLoader.refreshFlinkStatement(this.statement);
+    // every request made while signed out reruns the sign-out cleanup, so wait for a sign-in
+    if (!hasCCloudAuthSession()) {
+      return;
+    }
+    // a slow sidecar can take longer than the interval, and the refresh can't be cancelled
+    if (this._statementRefreshInFlight) {
+      return;
+    }
+    this._statementRefreshInFlight = true;
+    let refreshedStatement: FlinkStatement | null;
+    try {
+      refreshedStatement = await this.resourceLoader.refreshFlinkStatement(this.statement);
+    } catch (error) {
+      // leave the interval running, since the next refresh may succeed, but log a run of
+      // failures once instead of on every tick
+      if (!this._statementRefreshFailing) {
+        logError(
+          error,
+          `refreshing Flink statement "${this.statement.name}" for its results panel`,
+        );
+      }
+      this._statementRefreshFailing = true;
+      return;
+    } finally {
+      this._statementRefreshInFlight = false;
+    }
+    this._statementRefreshFailing = false;
+    // a refresh still in flight when the panel closes lands after dispose(), so drop its result
+    if (!this._statementRefreshInterval) {
+      return;
+    }
+
     if (refreshedStatement) {
       this.statement = refreshedStatement;
       this.notifyUI();
+    }
+    // a 404 comes back as null; neither a deleted statement nor a terminal one will change again
+    if (!refreshedStatement || refreshedStatement.isTerminal) {
+      this.clearStatementRefreshInterval();
+    }
+  }
+
+  private clearStatementRefreshInterval() {
+    if (this._statementRefreshInterval) {
+      clearInterval(this._statementRefreshInterval);
+      this._statementRefreshInterval = undefined;
     }
   }
 
@@ -560,6 +605,7 @@ export class FlinkStatementResultsManager {
         extra: { functionName: "stopStatement" },
       });
       this._latestError({ message: "Failed to stop Flink statement" });
+      this.notifyUI();
     }
   }
 
@@ -596,6 +642,7 @@ export class FlinkStatementResultsManager {
       case "SetVisibleColumns": {
         this._visibleColumns(body.visibleColumns ?? null);
         this._filteredResults(this.filterResultsBySearch());
+        this.notifyUI();
         return null;
       }
       case "GetSchema": {
@@ -701,10 +748,7 @@ export class FlinkStatementResultsManager {
       clearInterval(this._pollingInterval);
       this._pollingInterval = undefined;
     }
-    if (this._statementRefreshInterval) {
-      clearInterval(this._statementRefreshInterval);
-      this._statementRefreshInterval = undefined;
-    }
+    this.clearStatementRefreshInterval();
     // Abort any in-flight requests
     this._getResultsAbortController.abort();
   }
